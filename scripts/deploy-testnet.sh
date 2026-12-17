@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds the contract and deploys it to Stellar testnet.
+# Builds the contract and deploys it to Stellar testnet (deploy only).
+# For the full scenario with payments and a verified proof use: npm run testnet:e2e
 #
 # Usage:
 #   ./scripts/deploy-testnet.sh                 # token = native XLM (SAC)
@@ -13,7 +14,8 @@ cd "$(dirname "$0")/.."
 NETWORK=testnet
 ADMIN=${ADMIN:-nomina-admin}
 PERIOD_SECS=${PERIOD_SECS:-60}
-VK_FILE=contracts/nomina/test_fixtures/vk.json   # written by gen-fixture.mjs from build/verification_key.json
+VK_FILE=artifacts/vk.soroban.json   # PINNED (artifacts/manifest.json) — never regenerated
+node scripts/fetch-artifacts.mjs --verify
 
 if ! stellar keys address "$ADMIN" >/dev/null 2>&1; then
   echo "==> Creating and funding identity $ADMIN"

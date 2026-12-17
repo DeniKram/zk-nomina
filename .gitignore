@@ -5,3 +5,4 @@ test_snapshots/
 *.ptau
 .env
 .stellar/
+.testnet/

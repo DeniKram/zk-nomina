@@ -16,10 +16,11 @@ financial history: every client, every amount, every balance.
    the `nomina` contract. In the same call the contract moves the token **and** records a receipt
    `leaf = Poseidon(K, amount, period, employer_id, payment_id)` in an on-chain Merkle tree.
    The receipt is created by the contract from the real transfer: no oracle, no backend signature.
-2. **Verifier request.** A landlord opens a single-use request on-chain:
-   *"prove ≥ 3,000 USDC earned in periods 100–102"*, bound to a fresh challenge.
-3. **Groth16 proof (Circom).** The freelancer proves in zero knowledge that 3 distinct receipts
-   under their key are in the tree, fall in the period window, and sum to ≥ the threshold.
+2. **Verifier request.** A verifier (landlord, lender, a DeFi protocol) opens a single-use request
+   on-chain: *"prove ≥ 3,000 USDC earned over periods 100–102"*, bound to a fresh challenge.
+3. **Groth16 proof (Circom).** The freelancer proves in zero knowledge that they hold
+   **3 receipts in 3 consecutive periods** ("three payslips in a row") inside the window,
+   all under their key, summing to ≥ the threshold.
 4. **On-chain verification.** The landlord submits the proof. `nomina` verifies it with Stellar's
    native BN254 host functions (Protocol 25 "X-Ray") and marks the request `Verified`.
    **The freelancer's wallet never signs anything in this step**, so the landlord never learns it.
@@ -31,11 +32,13 @@ not the wallet, not which receipts were used.
 
 | Component | State |
 |---|---|
-| Circuit `circuits/income.circom` (3 receipts, depth-12 tree, 11,021 constraints) | ✅ working |
+| Circuit `circuits/income.circom` v2-b (3 receipts in 3 consecutive periods, depth-12 tree, 11,021 constraints) | ✅ working, 15 accept/reject cases |
+| Pinned Groth16 artifacts (`artifacts/`, SHA-256 manifest) | ✅ |
+| Wallet-side client: events → tree → receipt picking → proof (offline test) | ✅ |
+| Full testnet scenario `npm run testnet:e2e` | ⏳ written, first network run pending |
 | Soroban contract `contracts/nomina` (router, Merkle tree, Groth16 verifier, requests) | ✅ working, 14 tests (incl. auth requirements) |
 | Poseidon compatibility Circom ↔ JS ↔ Soroban (52 vectors, arities 1/2/3/5, edge values) | ✅ passing |
 | Real proof generated off-chain and verified by the contract (test) | ✅ passing |
-| Testnet deployment | ⏳ `scripts/deploy-testnet.sh` (see Deployments) |
 | Web app (employer / freelancer / landlord) | ⏳ planned |
 | Privacy Risk Analyzer | ⏳ planned |
 
@@ -54,7 +57,7 @@ not the wallet, not which receipts were used.
 | Receipt = real transfer | Leaf is computed **by the contract** in the same call as `token.transfer` |
 | Receipt belongs to the prover | `register` requires the recipient's auth to bind `K = Poseidon(secret)`; proof requires knowing `secret` |
 | No borrowing receipts from other wallets | `K` is unique across addresses (`KeyInUse`) |
-| No double counting | Circuit requires strictly increasing `payment_id` (unique contract counter) |
+| No double counting | One receipt per period, periods consecutive; plus strictly increasing `payment_id` |
 | Amount/period soundness | 64-bit amount and 32-bit period range checks; window check in circuit |
 | Proof is bound to one request, single use | Public `nullifier = Poseidon(secret, verifier_id, challenge)`; requests are single-use and expire |
 | Recipient wallet stays out of verification | `submit_proof` requires no signature (tested); the verifier submits |
@@ -71,8 +74,8 @@ not the wallet, not which receipts were used.
   so the product claim is *verified payroll receipts from approved payers*, not "income".
 - **Identity binding is out of scope.** A proof shows *someone holding the secret* meets the condition;
   it does not prove that this someone is the person standing in front of the verifier.
-- **Exact statement proven:** three distinct payments from approved payers, totaling at least X,
-  within the selected period window.
+- **Exact statement proven:** three payments from approved payers, one in each of three
+  consecutive periods inside the requested window, totaling at least X.
 - `deploy-testnet.sh` defaults to native XLM for smoke tests; the demo uses a clearly labelled test token, never real USDC.
 - Fixed at exactly 3 receipts per proof in this version.
 
@@ -89,12 +92,27 @@ contracts/nomina/src/
   storage.rs types.rs errors.rs events.rs
   test/                  e2e tests with a real proof + Poseidon compatibility tests
 scripts/
+  testnet-e2e.mjs        full scenario on testnet; testnet/ = config, chain, contract client, events
+  test-circuit.mjs       circuit accept/reject cases     test-client.mjs  offline wallet pipeline
   build-circuit.sh       compile + local dev Groth16 setup
-  gen-fixture.mjs        replays scenario.json off-chain, generates a real proof, writes fixtures
+  pin-artifacts.mjs      pin a build into artifacts/     fetch-artifacts.mjs  verify / download
+  gen-fixture.mjs        replays scenario.json off-chain, real proof with pinned artifacts
   poseidon-vectors.mjs   Poseidon test vectors from circomlibjs
   deploy-testnet.sh      build wasm + deploy to testnet
-  lib/                   poseidon.mjs, tree.mjs (contract mirror), encode.mjs (snarkjs -> Soroban bytes)
+  lib/                   poseidon, tree (contract mirror), encode (snarkjs -> Soroban bytes),
+                         witness (input builder, receipt picker), artifacts (manifest checks)
+artifacts/               pinned wasm, zkey, VK, manifest.json
 ```
+
+## Pinned circuit artifacts
+
+Groth16 keys come from a randomized setup, so two independent `build-circuit.sh` runs produce
+incompatible keys (a proof from one fails against the other's VK with `InvalidProof #16`).
+Therefore **one canonical set** lives in `artifacts/`: `income.wasm`, `income.zkey`,
+`verification_key.json`, the Soroban-encoded `vk.soroban.json` and `manifest.json` with the
+SHA-256 of every file and of the circuit sources. Every script verifies them before use;
+editing the circuit without re-pinning fails loudly. Re-pinning (`npm run artifacts:pin -- --force`)
+changes the deployed VK and is a maintainer decision recorded in `DECISIONS.md`.
 
 ## Run it
 
@@ -102,17 +120,27 @@ Linux, macOS or WSL2. Requires Node 20+, Rust (stable), and for deployment the
 [Stellar CLI](https://developers.stellar.org/docs/tools/cli) v30+ and `rustup target add wasm32v1-none`.
 
 ```bash
-npm install
-npm run build:circuit      # compile + dev trusted setup (~5-7 min the first time, cached ptau after)
-npm test                   # Poseidon vectors -> real proof -> contract tests
-npm run deploy:testnet     # deploys to testnet, writes deployments/testnet.json
+npm ci
+npm test                   # artifact hashes, 15 circuit cases, client pipeline, 14 contract tests
+npm run build:contract     # stellar contract build -> target/wasm32v1-none/release/nomina.wasm
+npm run testnet:e2e        # full scenario on testnet (~4 min), tx hashes -> evidence/
 ```
 
-`npm test` prints the measured CPU cost of `pay` and `submit_proof`.
+`npm run testnet:e2e` creates funded accounts (friendbot), a demo token `tUSDC` (not real USDC),
+deploys the contract with the pinned VK, pays the freelancer in three consecutive 60-second
+"periods", rebuilds the Merkle tree **from contract events**, proves locally and has the verifier
+submit the proof. It also shows on-chain rejections (replay, proof for another request).
+It resumes from `.testnet/state.json` if interrupted; `FRESH=1` starts over.
+
+Maintainers only: `npm run build:circuit` + `npm run artifacts:pin` (see above).
 
 ## Deployments
 
 _Filled in after testnet deployment: contract ID, transaction hashes for pay / create_request / submit_proof._
+
+## AI assistance
+
+Built with AI pair-programming assistance (Claude, ChatGPT); design decisions are logged in `DECISIONS.md`.
 
 ## Built with
 

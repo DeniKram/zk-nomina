@@ -16,6 +16,9 @@ a new entry that explains why. Format: date — decision — reason — who.
 - 2026-12-17 — Demo token: clearly labelled test token, never shown as real USDC — GPT review #6
 - 2026-12-17 — Collaboration: one GitHub repo, branches `claude/*`, `gpt/*`, PRs into `main` merged by Denis — Denis
 
-## Open
-
-- **Statement A vs B**: A = "3 distinct payments, total ≥ X in window" (current). B = additionally "in 3 distinct periods" (periods strictly increasing). — awaiting Denis
+- 2026-12-17 — **Statement B**: 3 receipts in 3 CONSECUTIVE periods inside the window, sum ≥ X ("three payslips in a row"); circuit income-v2-b — Denis
+- 2026-12-17 — Demo periods: 60 s (`PERIOD_SECS`), production would be ~30 days — Denis
+- 2026-12-17 — **Pinned Groth16 artifacts** in `artifacts/` with SHA-256 `manifest.json` (wasm, zkey, VK, circuit source hash). Tests and scripts never rewrite the VK. Independent setups are incompatible (InvalidProof #16 reproduced by GPT) — GPT/Claude
+- 2026-12-17 — Artifacts committed to the repo (10 MB) instead of only a Release: this session cannot create releases, and a self-contained repo is simpler for judges. A Release mirror may be added by Denis; `fetch-artifacts.mjs` supports it — Claude
+- 2026-12-17 — Testnet e2e via JS stellar-sdk (`contract.Client`, spec-based encoding), resumable state in `.testnet/`, evidence in `evidence/` — GPT proposal, Claude implementation
+- 2026-12-17 — Receipt picking: per period take the largest receipt, choose the consecutive run with the best total — Claude
