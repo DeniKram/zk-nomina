@@ -7,6 +7,8 @@ import fs from "node:fs";
 import * as snarkjs from "snarkjs";
 import { Keypair, nativeToScVal, xdr } from "@stellar/stellar-sdk";
 import { decodePaymentEvent, rebuildTree } from "./testnet/events.mjs";
+import { fromReceipt } from "./testnet/receipts.mjs";
+import { cpu, expectContractError } from "./testnet/nomina.mjs";
 import { MerkleTree } from "./lib/tree.mjs";
 import { getPoseidon } from "./lib/poseidon.mjs";
 import { artifactPath, verifyArtifacts } from "./lib/artifacts.mjs";
@@ -58,7 +60,20 @@ assert.equal(decoded[1].amount, 5000n * U);
 const tree = await rebuildTree(decoded);
 assert.equal(tree.root(), shadow.root());
 
-const mine = decoded.filter((e) => e.recipient === me);
+// Same tree from the on-chain receipt log (contract.Client decodes the struct
+// with snake_case keys; u32 -> number, i128/u256 -> bigint).
+const receiptStructs = decoded.map((e) => ({
+  recipient: e.recipient,
+  employer_id: Number(e.employerId),
+  amount: e.amount,
+  period: Number(e.period),
+  payment_id: Number(e.paymentId),
+  leaf: e.leaf,
+}));
+const fromLog = receiptStructs.map((r, i) => fromReceipt(r, i));
+assert.equal((await rebuildTree(fromLog)).root(), shadow.root());
+
+const mine = fromLog.filter((e) => e.recipient === me);
 const picked = pickReceipts(mine, { periodStart: 500, periodEnd: 502 });
 assert.deepEqual(picked.receipts.map((r) => Number(r.amount / U)), [1200, 900, 1500]); // 300 skipped (smaller, same period)
 
@@ -67,5 +82,20 @@ const input = buildInput(p, { tree, secret, receipts: picked.receipts, request }
 const { proof, publicSignals } = await snarkjs.groth16.fullProve(input, artifactPath("income.wasm"), artifactPath("income.zkey"));
 const vk = JSON.parse(fs.readFileSync(artifactPath("verification_key.json"), "utf8"));
 assert.ok(await snarkjs.groth16.verify(vk, publicSignals, proof));
-console.log("client pipeline OK: XDR events -> tree -> picked [1200, 900, 1500] -> proof verified with pinned VK");
+// expectContractError accepts ONLY the exact contract error.
+const fake = (behaviour) => ({
+  m: async () => {
+    if (behaviour === "timeout") throw new Error("RPC timed out");
+    if (behaviour === "ok") return { simulation: { result: {} } };
+    return { simulation: { error: `HostError: Error(Contract, #${behaviour})` } };
+  },
+});
+assert.equal(await expectContractError(fake(14), "m", {}, 14), "Error(Contract, #14)");
+await assert.rejects(expectContractError(fake(16), "m", {}, 14), /got #16/);
+await assert.rejects(expectContractError(fake("timeout"), "m", {}, 14), /non-contract failure/);
+await assert.rejects(expectContractError(fake("ok"), "m", {}, 14), /simulation succeeded/);
+// cpu(): SDK 17 xdr fields are properties
+assert.equal(cpu({ simulationData: { transactionData: { resources: { instructions: 1234 } } } }), 1234);
+
+console.log("client pipeline OK: XDR events + on-chain receipts -> tree -> picked [1200, 900, 1500] -> proof verified with pinned VK");
 process.exit(0);

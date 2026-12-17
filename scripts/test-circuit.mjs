@@ -40,11 +40,17 @@ add("s102", other, 9_000, 102, 2);
 const baseReq = { threshold: 3_000, periodStart: 100, periodEnd: 104, verifierId: 1, challenge: 99n };
 
 async function witnessOk(input) {
+  // The witness calculator prints "ERROR: 4 ..." for violated constraints —
+  // expected here, so silence it while computing.
+  const saved = [console.log, console.error];
+  console.log = console.error = () => {};
   try {
     await snarkjs.wtns.calculate(input, WASM, { type: "mem" });
     return true;
   } catch {
     return false;
+  } finally {
+    [console.log, console.error] = saved;
   }
 }
 

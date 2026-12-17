@@ -7,7 +7,8 @@
 //  5. payments: recipient paid in 3 CONSECUTIVE periods (+ an extra smaller one,
 //     + a decoy payment), waiting for real period boundaries
 //  6. landlord opens a request ("≥ 3,000 tUSDC over these 3 periods")
-//  7. recipient side: rebuild the tree from contract EVENTS, pick receipts, prove
+//  7. recipient side: rebuild the tree from the contract's on-chain receipts
+//     (cross-checked against RPC events), pick receipts, prove
 //  8. landlord submits the proof -> Verified; then shows rejections on-chain
 //     (replay, wrong request) via simulation
 //  Every tx hash goes to evidence/testnet-<timestamp>.json.
@@ -16,6 +17,7 @@
 //         pinned artifacts (npm run artifacts:verify).
 // Usage:  node scripts/testnet-e2e.mjs          (resumes from .testnet/state.json)
 //         FRESH=1 node scripts/testnet-e2e.mjs  (start over with new accounts)
+//         KEEP_ALIVE_LEDGERS=535680 ...          (also extend contract TTL ~31 days)
 import fs from "node:fs";
 import path from "node:path";
 import * as snarkjs from "snarkjs";
@@ -26,8 +28,9 @@ import {
   loadState, saveState, usd,
 } from "./testnet/config.mjs";
 import { ensureFunded, keypairs, randomField, server, sha256, sleep, submit } from "./testnet/chain.mjs";
-import { connect, deploy, expectReject, read, send } from "./testnet/nomina.mjs";
+import { connect, deploy, expectContractError, read, send } from "./testnet/nomina.mjs";
 import { paymentEvents, rebuildTree } from "./testnet/events.mjs";
+import { allReceipts } from "./testnet/receipts.mjs";
 import { artifactPath, readManifest, verifyArtifacts } from "./lib/artifacts.mjs";
 import { encodeProof } from "./lib/encode.mjs";
 import { getPoseidon } from "./lib/poseidon.mjs";
@@ -42,6 +45,28 @@ if (!fs.existsSync(WASM_PATH)) {
 if (process.env.FRESH && fs.existsSync(STATE_PATH)) fs.renameSync(STATE_PATH, `${STATE_PATH}.${Date.now()}.bak`);
 
 const state = loadState();
+const wasm = fs.readFileSync(WASM_PATH);
+const wasmHash = sha256(wasm).toString("hex");
+// A resumed run must use the same contract build, VK and periods, otherwise the
+// saved contract/receipts/proofs belong to a different configuration.
+const config = {
+  wasm_sha256: wasmHash,
+  vk_sha256: manifest.files["vk.soroban.json"],
+  circuit: manifest.circuit.version,
+  period_secs: PERIOD_SECS,
+  rpc: process.env.RPC_URL || "default",
+};
+if (state.config) {
+  const diff = Object.keys(config).filter((k) => state.config[k] !== config[k]);
+  if (diff.length) {
+    throw new Error(`saved state was made with a different ${diff.join(", ")} — rerun with FRESH=1`);
+  }
+} else if (state.steps.deploy) {
+  throw new Error("saved state predates config tracking — rerun with FRESH=1");
+} else {
+  state.config = config;
+  saveState(state);
+}
 const evidence = { network: "testnet", passphrase: PASSPHRASE, circuit: manifest.circuit.version, txs: {} };
 const log = (step, info) => {
   console.log(`✔ ${step}${info?.hash ? `  ${EXPLORER}/tx/${info.hash}` : ""}`);
@@ -93,8 +118,6 @@ await step("token_sac_deploy", async () =>
 );
 
 // ---------------------------------------------------------------- 3. contract
-const wasm = fs.readFileSync(WASM_PATH);
-const wasmHash = sha256(wasm).toString("hex");
 await step("upload_wasm", async () => ({
   ...(await submit({ ops: [Operation.uploadContractWasm({ wasm })], signers: [K.admin], soroban: true })),
   wasmHash,
@@ -128,19 +151,19 @@ console.log(`  contract ${EXPLORER}/contract/${contractId}`);
 // ---------------------------------------------------------------- 4. roles
 for (let i = 0; i < 3; i++) {
   await step(`add_employer_${i + 1}`, async () =>
-    send((await as(K.admin)).add_employer({ employer: employers[i].publicKey() })),
+    send(await as(K.admin), "add_employer", { employer: employers[i].publicKey() }),
   );
 }
 await step("register_recipient", async () =>
-  send((await as(K.recipient)).register({ recipient: K.recipient.publicKey(), key: keyOf(p, secret) })),
+  send(await as(K.recipient), "register", { recipient: K.recipient.publicKey(), key: keyOf(p, secret) }),
 );
 await step("register_decoy", async () =>
-  send((await as(K.decoy)).register({ recipient: K.decoy.publicKey(), key: keyOf(p, BigInt(state.zk.decoy_secret)) })),
+  send(await as(K.decoy), "register", { recipient: K.decoy.publicKey(), key: keyOf(p, BigInt(state.zk.decoy_secret)) }),
 );
 
 // ---------------------------------------------------------------- 5. payments
 async function currentPeriod() {
-  return Number(await read((await as(K.admin)).current_period()));
+  return Number(await read(await as(K.admin), "current_period"));
 }
 async function waitForPeriod(target) {
   for (;;) {
@@ -151,7 +174,7 @@ async function waitForPeriod(target) {
   }
 }
 const pay = async (emp, to, amount) =>
-  send((await as(emp)).pay({ employer: emp.publicKey(), recipient: to.publicKey(), amount }));
+  send(await as(emp), "pay", { employer: emp.publicKey(), recipient: to.publicKey(), amount });
 
 state.p0 ??= await currentPeriod();
 saveState(state);
@@ -168,9 +191,10 @@ await step("pay_3", async () => {
   return pay(employers[2], K.recipient, usd(1500));
 });
 
-// Periods are taken from the contract's own events, not from the client clock.
-const events = await paymentEvents(contractId, deployed.startLedger);
-const mine = events.filter((e) => e.recipient === K.recipient.publicKey());
+// Receipts are read from the contract's on-chain log (never expires); periods
+// come from the contract, not from the client clock.
+const receipts = await allReceipts(await as(K.landlord));
+const mine = receipts.filter((e) => e.recipient === K.recipient.publicKey());
 for (const e of mine) console.log(`  receipt #${e.paymentId}: ${Number(e.amount) / Number(DECIMALS)} tUSDC, period ${e.period}, employer ${e.employerId}`);
 const minP = Math.min(...mine.map((e) => Number(e.period)));
 const maxP = Math.max(...mine.map((e) => Number(e.period)));
@@ -182,27 +206,47 @@ const periods = window.receipts.map((r) => Number(r.period));
 const THRESHOLD = usd(3000);
 const req = await step("create_request", async () => {
   const challenge = randomField();
-  const out = await send(
-    (await as(K.landlord)).create_request({
-      verifier: K.landlord.publicKey(),
-      threshold: THRESHOLD,
-      period_start: periods[0],
-      period_end: periods[2],
-      challenge,
-      ttl_secs: 3600n,
-    }),
-  );
+  const out = await send(await as(K.landlord), "create_request", {
+    verifier: K.landlord.publicKey(),
+    threshold: THRESHOLD,
+    period_start: periods[0],
+    period_end: periods[2],
+    challenge,
+    ttl_secs: 3600n,
+  });
   return { ...out, requestId: out.value.toString(), challenge: challenge.toString() };
 });
 const requestId = BigInt(req.requestId);
-const onchainReq = await read((await as(K.landlord)).get_request({ request_id: requestId }));
+const onchainReq = await read(await as(K.landlord), "get_request", { request_id: requestId });
 console.log(`  request #${requestId}: ≥ ${Number(THRESHOLD) / Number(DECIMALS)} tUSDC, periods ${periods[0]}–${periods[2]}, verifier_id ${onchainReq.verifier_id}`);
 
 // ---------------------------------------------------------------- 7. prove (recipient side, off-chain)
-const tree = await rebuildTree(events);
-const onchainRoot = BigInt(await read((await as(K.landlord)).root()));
-if (tree.root() !== onchainRoot) throw new Error("tree rebuilt from events does not match contract root");
-console.log(`✔ rebuilt tree from ${events.length} events, root matches contract`);
+const tree = await rebuildTree(receipts);
+const onchainRoot = BigInt(await read(await as(K.landlord), "root"));
+if (tree.root() !== onchainRoot) throw new Error("tree rebuilt from receipts does not match contract root");
+console.log(`✔ rebuilt tree from ${receipts.length} on-chain receipts, root matches contract`);
+// Cross-check against RPC events while they are still retained. Missing
+// (expired) events are tolerated; DIFFERENT data is a hard failure.
+let events = null;
+try {
+  events = await paymentEvents(contractId, deployed.startLedger);
+} catch (e) {
+  console.log(`! event cross-check skipped: events unavailable (${e.message})`);
+}
+if (events) {
+  if (events.length !== receipts.length) {
+    console.log(`! event cross-check skipped: ${events.length} events vs ${receipts.length} receipts (retention)`);
+  } else {
+    events.forEach((e, i) => {
+      const r = receipts[i];
+      for (const k of ["recipient", "employerId", "amount", "period", "paymentId", "leaf"]) {
+        if (e[k] !== r[k]) throw new Error(`event/receipt mismatch at leaf ${i}, field ${k}: ${e[k]} vs ${r[k]}`);
+      }
+    });
+    await rebuildTree(events); // throws if any intermediate root differs
+    console.log(`✔ cross-check: ${events.length} RPC events match on-chain receipts, every intermediate root matches`);
+  }
+}
 
 const request = {
   threshold: THRESHOLD,
@@ -225,26 +269,36 @@ const proofArg = { a: Buffer.from(enc.a, "hex"), b: Buffer.from(enc.b, "hex"), c
 const submitArgs = { request_id: requestId, root: tree.root(), nullifier: BigInt(input.nullifier), proof: proofArg };
 
 // ---------------------------------------------------------------- 8. verify on-chain
-await step("submit_proof", async () => send((await as(K.landlord)).submit_proof(submitArgs)));
-const after = await read((await as(K.landlord)).get_request({ request_id: requestId }));
-console.log(`  request status: ${JSON.stringify(after.status)}`);
+await step("submit_proof", async () => send(await as(K.landlord), "submit_proof", submitArgs));
+const after = await read(await as(K.landlord), "get_request", { request_id: requestId });
+if (after.status?.tag !== "Verified") throw new Error(`request status is ${JSON.stringify(after.status)}, expected Verified`);
+console.log("✔ request status on-chain: Verified");
 
-// Rejections (simulation only — nothing is spent):
+// Rejections (simulation only — nothing is spent). Exact contract errors only.
 evidence.rejections = {};
-evidence.rejections.replay_same_request = await expectReject((await as(K.landlord)).submit_proof(submitArgs));
+evidence.rejections.replay_same_request = await expectContractError(
+  await as(K.landlord), "submit_proof", submitArgs, 14, // RequestNotPending
+);
 const other = await step("create_request_2", async () => {
   const challenge = randomField();
-  const out = await send(
-    (await as(K.landlord)).create_request({
-      verifier: K.landlord.publicKey(), threshold: THRESHOLD, period_start: periods[0], period_end: periods[2], challenge, ttl_secs: 3600n,
-    }),
-  );
+  const out = await send(await as(K.landlord), "create_request", {
+    verifier: K.landlord.publicKey(), threshold: THRESHOLD, period_start: periods[0], period_end: periods[2], challenge, ttl_secs: 3600n,
+  });
   return { ...out, requestId: out.value.toString() };
 });
-evidence.rejections.proof_for_other_request = await expectReject(
-  (await as(K.landlord)).submit_proof({ ...submitArgs, request_id: BigInt(other.requestId) }),
+evidence.rejections.proof_for_other_request = await expectContractError(
+  await as(K.landlord), "submit_proof", { ...submitArgs, request_id: BigInt(other.requestId) }, 16, // InvalidProof
 );
 for (const [k, v] of Object.entries(evidence.rejections)) console.log(`✔ rejected as expected: ${k} — ${v}`);
+
+// ---------------------------------------------------------------- keep alive (optional)
+// Entries only get the network's minimum TTL. Before judging, extend the
+// contract (instance + code + receipt pages): KEEP_ALIVE_LEDGERS=535680 (~31 days).
+const keepAlive = Number(process.env.KEEP_ALIVE_LEDGERS || 0);
+if (keepAlive > 0) {
+  const out = await send(await as(K.admin), "extend_ttl", { ledgers: keepAlive });
+  log(`extend_ttl_${keepAlive}`, out);
+}
 
 // ---------------------------------------------------------------- evidence
 Object.assign(evidence, {
@@ -253,8 +307,9 @@ Object.assign(evidence, {
   wasm_sha256: wasmHash,
   token: { code: TOKEN_CODE, issuer: K.issuer.publicKey(), contract_id: tokenId, note: "demo token, not real USDC" },
   period_secs: PERIOD_SECS,
+  config,
   request: { id: requestId.toString(), threshold: THRESHOLD.toString(), periods },
-  receipts_in_tree: events.length,
+  receipts_in_tree: receipts.length,
   root: tree.root().toString(),
   finished_at: new Date().toISOString(),
 });

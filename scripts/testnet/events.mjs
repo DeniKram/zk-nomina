@@ -44,15 +44,18 @@ export async function paymentEvents(contractId, startLedger) {
   return out;
 }
 
-/** Rebuilds the tree; checks indices are contiguous and roots match each event. */
+/**
+ * Rebuilds the tree from receipts or events (same shape). Checks indices are
+ * contiguous and, when an item carries `root` (events), that it matches.
+ */
 export async function rebuildTree(events, depth = 12) {
   const tree = await MerkleTree.create(depth);
   for (const ev of events) {
     if (ev.index !== tree.leaves.length) {
-      throw new Error(`event gap: expected index ${tree.leaves.length}, got ${ev.index} (startLedger too late?)`);
+      throw new Error(`event gap: expected index ${tree.leaves.length}, got ${ev.index} (missing data)`);
     }
     tree.insert(ev.leaf);
-    if (tree.root() !== ev.root) throw new Error(`root mismatch after leaf ${ev.index}`);
+    if (ev.root !== undefined && tree.root() !== ev.root) throw new Error(`root mismatch after leaf ${ev.index}`);
   }
   return tree;
 }

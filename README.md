@@ -16,6 +16,8 @@ financial history: every client, every amount, every balance.
    the `nomina` contract. In the same call the contract moves the token **and** records a receipt
    `leaf = Poseidon(K, amount, period, employer_id, payment_id)` in an on-chain Merkle tree.
    The receipt is created by the contract from the real transfer: no oracle, no backend signature.
+   Receipts are also kept in an on-chain log (`receipts(from, count)`, 32 per call), so any wallet can rebuild
+   the tree from the contract alone — no indexer, and no dependence on RPC event retention.
 2. **Verifier request.** A verifier (landlord, lender, a DeFi protocol) opens a single-use request
    on-chain: *"prove ≥ 3,000 USDC earned over periods 100–102"*, bound to a fresh challenge.
 3. **Groth16 proof (Circom).** The freelancer proves in zero knowledge that they hold
@@ -34,9 +36,9 @@ not the wallet, not which receipts were used.
 |---|---|
 | Circuit `circuits/income.circom` v2-b (3 receipts in 3 consecutive periods, depth-12 tree, 11,021 constraints) | ✅ working, 15 accept/reject cases |
 | Pinned Groth16 artifacts (`artifacts/`, SHA-256 manifest) | ✅ |
-| Wallet-side client: events → tree → receipt picking → proof (offline test) | ✅ |
-| Full testnet scenario `npm run testnet:e2e` | ⏳ written, first network run pending |
-| Soroban contract `contracts/nomina` (router, Merkle tree, Groth16 verifier, requests) | ✅ working, 14 tests (incl. auth requirements) |
+| Wallet-side client: on-chain receipts (+ events cross-check) → tree → receipt picking → proof (offline test) | ✅ |
+| Full testnet scenario `npm run testnet:e2e` | ✅ 17 tx on testnet (see Deployments) |
+| Soroban contract `contracts/nomina` (router, Merkle tree, Groth16 verifier, requests) | ✅ working, 19 tests (incl. auth requirements, receipt log paging, TTL policy) |
 | Poseidon compatibility Circom ↔ JS ↔ Soroban (52 vectors, arities 1/2/3/5, edge values) | ✅ passing |
 | Real proof generated off-chain and verified by the contract (test) | ✅ passing |
 | Web app (employer / freelancer / landlord) | ⏳ planned |
@@ -46,8 +48,8 @@ not the wallet, not which receipts were used.
 
 | Call | CPU instructions |
 |---|---:|
-| `submit_proof` (Groth16 verify, 7 public inputs) | **35.5 M** |
-| `pay` (token transfer + Poseidon leaf + 12-level tree insert) | **16.6 M** |
+| `submit_proof` (Groth16 verify, 7 public inputs) | **35.5 M** (testnet: 37.9 M) |
+| `pay` (token transfer + Poseidon leaf + 12-level tree insert + receipt log) | **17.0 M** (testnet: ~20.9 M) |
 | Proof generation (snarkjs, Node, 3 receipts) | ~1.9 s |
 
 ## Security properties (and how they're enforced)
@@ -88,11 +90,12 @@ circuits/
 contracts/nomina/src/
   lib.rs                 contract: register / add_employer / pay / create_request / submit_proof
   merkle.rs              incremental Poseidon Merkle tree (depth 12, root history 30)
+  receipts.rs            on-chain receipt log in pages of 32, read 32 per call (~7.6 KB XDR)
   groth16.rs             BN254 Groth16 verifier on Soroban host functions
   storage.rs types.rs errors.rs events.rs
   test/                  e2e tests with a real proof + Poseidon compatibility tests
 scripts/
-  testnet-e2e.mjs        full scenario on testnet; testnet/ = config, chain, contract client, events
+  testnet-e2e.mjs        full scenario on testnet; testnet/ = config, chain, contract client, receipts, events
   test-circuit.mjs       circuit accept/reject cases     test-client.mjs  offline wallet pipeline
   build-circuit.sh       compile + local dev Groth16 setup
   pin-artifacts.mjs      pin a build into artifacts/     fetch-artifacts.mjs  verify / download
@@ -121,22 +124,54 @@ Linux, macOS or WSL2. Requires Node 20+, Rust (stable), and for deployment the
 
 ```bash
 npm ci
-npm test                   # artifact hashes, 15 circuit cases, client pipeline, 14 contract tests
+npm test                   # artifact hashes, 15 circuit cases, client pipeline, 19 contract tests
 npm run build:contract     # stellar contract build -> target/wasm32v1-none/release/nomina.wasm
 npm run testnet:e2e        # full scenario on testnet (~4 min), tx hashes -> evidence/
 ```
 
 `npm run testnet:e2e` creates funded accounts (friendbot), a demo token `tUSDC` (not real USDC),
 deploys the contract with the pinned VK, pays the freelancer in three consecutive 60-second
-"periods", rebuilds the Merkle tree **from contract events**, proves locally and has the verifier
+"periods", rebuilds the Merkle tree **from the contract's on-chain receipt log** (cross-checked
+against RPC events), proves locally and has the verifier
 submit the proof. It also shows on-chain rejections (replay, proof for another request).
-It resumes from `.testnet/state.json` if interrupted; `FRESH=1` starts over.
+It resumes from `.testnet/state.json` if interrupted (the state is bound to the Wasm hash, VK and
+period length; a mismatch asks for `FRESH=1`). Rejections are asserted by exact contract error
+(`#14 RequestNotPending`, `#16 InvalidProof`), never by "some error".
+
+### Storage TTL
+
+The contract never extends TTL implicitly: new entries get the network minimum, reads never write.
+An earlier version bumped instance TTL to ~1 year on every call; because extending the instance also
+extends the 66 KB Wasm code, the deploy needed ~617 test XLM of rent. Keeping data alive is an explicit,
+paid call anyone can make: `extend_ttl(ledgers)` (instance, code and all receipt pages), e.g.
+`KEEP_ALIVE_LEDGERS=535680 npm run testnet:e2e` (~31 days). Clients pass `restore: true`, so archived
+entries are restored automatically.
 
 Maintainers only: `npm run build:circuit` + `npm run artifacts:pin` (see above).
 
 ## Deployments
 
-_Filled in after testnet deployment: contract ID, transaction hashes for pay / create_request / submit_proof._
+**Stellar testnet** — full end-to-end run, 17 transactions, all `SUCCESS`
+([evidence JSON](evidence/testnet-2026-12-17T19-54-31-389Z.json)).
+
+- Contract: [`CCKZKCU3U56UH4PDULOM43DHAJCMQZ6X2HM5KIZ5L3QODW6SEY3LAGGI`](https://stellar.expert/explorer/testnet/contract/CCKZKCU3U56UH4PDULOM43DHAJCMQZ6X2HM5KIZ5L3QODW6SEY3LAGGI)
+- Wasm SHA-256 `c350f3f2561c04e1b49844f273afd3672cd6c32a8d2db6bdc508e2925cdec2d6`, circuit `income-v2-b`, demo period 60 s, token `tUSDC` (demo, not real USDC)
+- Tree rebuilt from **5 on-chain receipts** (incl. a decoy recipient and a smaller same-period payment
+  that the picker skips), cross-checked against RPC events; proof generated in ~1.7 s
+
+| Step | Transaction | CPU (network simulation) |
+|---|---|---:|
+| Deploy (constructor, pinned VK) | [`0a1b20e82a…`](https://stellar.expert/explorer/testnet/tx/0a1b20e82a56f6db3a1ae3857ae0228000c4d6d77863a167e0e33ae505802637) | 16.0 M |
+| Approve employer | [`8d23d31e3e…`](https://stellar.expert/explorer/testnet/tx/8d23d31e3e6fa9cf9e04ccd92b07f39676682d5fb53a746306de70cbf1fa755c) | 1.1 M |
+| Register recipient key K | [`4c0c16364c…`](https://stellar.expert/explorer/testnet/tx/4c0c16364c79dd85c304d6201acac9f05011ff8b5896070b86ab6bbdbc7e53de) | 0.9 M |
+| Pay — period 1 (1,200 tUSDC) | [`6f141a127d…`](https://stellar.expert/explorer/testnet/tx/6f141a127de771c2c3fd46f2a4ae3df04fa00d047f22c357961eae0d43e8fe31) | 20.8 M |
+| Pay — period 2 (900 tUSDC) | [`a17368645d…`](https://stellar.expert/explorer/testnet/tx/a17368645dd7301a6b83d1b0ccee4caa8d7ba49ff6c73f443f09b32778d9224a) | 20.9 M |
+| Pay — period 3 (1,500 tUSDC) | [`f7facc47ae…`](https://stellar.expert/explorer/testnet/tx/f7facc47ae5aa18c9c0c48627b4ffce37b7e21e3993d547774ca7784f35cccb5) | 21.0 M |
+| Verifier request (≥ 3,000 tUSDC, 3 periods) | [`dc4371fa58…`](https://stellar.expert/explorer/testnet/tx/dc4371fa58608a3cf43461f9f1b105ed5be2020342190b92ec3e831b3c03ebb3) | 1.3 M |
+| **Groth16 proof verified on-chain → `Verified`** | [`8da2d87451…`](https://stellar.expert/explorer/testnet/tx/8da2d87451f1ab9aa7af836e0215c1fc20f5cd30bbc3291e858838587d4089a0) | 37.9 M |
+
+Rejected on-chain (simulation): replaying the proof → `Error(Contract, #14)` RequestNotPending;
+the same proof for another request → `Error(Contract, #16)` InvalidProof.
 
 ## AI assistance
 
