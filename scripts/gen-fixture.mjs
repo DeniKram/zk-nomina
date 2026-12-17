@@ -1,89 +1,78 @@
-// Builds the scenario off-chain exactly like the contract will, generates a
-// real Groth16 proof, and writes test fixtures for the Rust contract tests.
+// Replays scenario.json off-chain exactly like the contract, generates a REAL
+// proof with the PINNED artifacts, and writes test fixtures for the Rust tests.
+// Never touches the VK (artifacts/vk.soroban.json is pinned).
 //
 // Usage: node scripts/gen-fixture.mjs
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import * as snarkjs from "snarkjs";
-import { getPoseidon, poseidonSync } from "./lib/poseidon.mjs";
+import { getPoseidon } from "./lib/poseidon.mjs";
 import { MerkleTree } from "./lib/tree.mjs";
-import { encodeVk, encodeProof, encodePublic, be32 } from "./lib/encode.mjs";
+import { encodeProof, encodePublic, be32 } from "./lib/encode.mjs";
+import { ROOT, artifactPath, verifyArtifacts } from "./lib/artifacts.mjs";
+import { buildInput, keyOf, leafOf, pickReceipts } from "./lib/witness.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const BUILD = path.join(ROOT, "build");
+verifyArtifacts(); // circuit source + wasm + zkey + vk all match the manifest
 const OUT = path.join(ROOT, "contracts/nomina/test_fixtures");
-const N = 3; // payments per proof (circuit constant)
-
 const scenario = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts/scenario.json")));
 const p = await getPoseidon();
-const H = (xs) => poseidonSync(p, xs);
 
 const secrets = {
   recipient: BigInt(scenario.recipient_secret),
   decoy: BigInt(scenario.decoy_secret),
 };
-const keys = { recipient: H([secrets.recipient]), decoy: H([secrets.decoy]) };
+const keys = { recipient: keyOf(p, secrets.recipient), decoy: keyOf(p, secrets.decoy) };
 
 // Replay payments the way the contract does.
 const tree = await MerkleTree.create(scenario.depth);
 const mine = [];
 scenario.payments.forEach((pay, i) => {
-  const paymentId = BigInt(i + 1); // contract counter starts at 1
-  const period = BigInt(Math.floor(pay.timestamp / scenario.period_secs));
-  const amount = BigInt(pay.amount);
-  const employerId = BigInt(pay.employer);
-  const leaf = H([keys[pay.who], amount, period, employerId, paymentId]);
-  const index = tree.insert(leaf);
-  if (pay.who === "recipient") mine.push({ index, amount, period, employerId, paymentId, leaf });
+  const r = {
+    paymentId: BigInt(i + 1), // contract counter starts at 1
+    period: BigInt(Math.floor(pay.timestamp / scenario.period_secs)),
+    amount: BigInt(pay.amount),
+    employerId: BigInt(pay.employer),
+  };
+  r.index = tree.insert(leafOf(p, { key: keys[pay.who], ...r }));
+  if (pay.who === "recipient") mine.push(r);
 });
-if (mine.length !== N) throw new Error(`scenario must have exactly ${N} recipient payments`);
 
 const req = scenario.request;
-const nullifier = H([secrets.recipient, BigInt(req.verifier_id), BigInt(req.challenge)]);
-const paths = mine.map((m) => tree.proof(m.index));
-
-const input = {
-  root: tree.root().toString(),
+const request = {
   threshold: req.threshold,
-  periodStart: String(req.period_start),
-  periodEnd: String(req.period_end),
-  verifierId: String(req.verifier_id),
+  periodStart: req.period_start,
+  periodEnd: req.period_end,
+  verifierId: req.verifier_id,
   challenge: req.challenge,
-  nullifier: nullifier.toString(),
-  secret: secrets.recipient.toString(),
-  amount: mine.map((m) => m.amount.toString()),
-  period: mine.map((m) => m.period.toString()),
-  employerId: mine.map((m) => m.employerId.toString()),
-  paymentId: mine.map((m) => m.paymentId.toString()),
-  pathElements: paths.map((pp) => pp.pathElements.map(String)),
-  pathIndices: paths.map((pp) => pp.pathIndices.map(String)),
 };
-fs.writeFileSync(path.join(BUILD, "input.json"), JSON.stringify(input, null, 2));
+const picked = pickReceipts(mine, request);
+if (!picked) throw new Error("scenario has no 3 consecutive periods with receipts");
+const input = buildInput(p, { tree, secret: secrets.recipient, receipts: picked.receipts, request });
 
+fs.mkdirSync(path.join(ROOT, "build"), { recursive: true });
+fs.writeFileSync(path.join(ROOT, "build/input.json"), JSON.stringify(input, null, 2));
 console.log("root           ", input.root);
-console.log("sum of payments", mine.reduce((a, m) => a + m.amount, 0n).toString(), "threshold", req.threshold);
+console.log("periods        ", input.period.join(", "));
+console.log("sum of picked  ", picked.total.toString(), " threshold", req.threshold);
 
 const t0 = Date.now();
 const { proof, publicSignals } = await snarkjs.groth16.fullProve(
   input,
-  path.join(BUILD, "income_js/income.wasm"),
-  path.join(BUILD, "income.zkey"),
+  artifactPath("income.wasm"),
+  artifactPath("income.zkey"),
 );
 console.log(`proof generated in ${Date.now() - t0} ms`);
 
-const vk = JSON.parse(fs.readFileSync(path.join(BUILD, "verification_key.json")));
-const ok = await snarkjs.groth16.verify(vk, publicSignals, proof);
-if (!ok) throw new Error("snarkjs failed to verify its own proof");
-console.log("snarkjs verify: OK");
+const vk = JSON.parse(fs.readFileSync(artifactPath("verification_key.json"), "utf8"));
+if (!(await snarkjs.groth16.verify(vk, publicSignals, proof))) {
+  throw new Error("snarkjs failed to verify its own proof");
+}
+console.log("snarkjs verify: OK (pinned VK)");
 
 fs.mkdirSync(OUT, { recursive: true });
-fs.writeFileSync(path.join(BUILD, "proof.json"), JSON.stringify(proof, null, 2));
-fs.writeFileSync(path.join(BUILD, "public.json"), JSON.stringify(publicSignals, null, 2));
-fs.writeFileSync(path.join(OUT, "vk.json"), JSON.stringify(encodeVk(vk), null, 2));
 fs.writeFileSync(
   path.join(OUT, "proof.json"),
-  JSON.stringify({ ...encodeProof(proof), public: encodePublic(publicSignals) }, null, 2),
+  JSON.stringify({ ...encodeProof(proof), public: encodePublic(publicSignals) }, null, 2) + "\n",
 );
 fs.writeFileSync(
   path.join(OUT, "expected.json"),
@@ -92,12 +81,12 @@ fs.writeFileSync(
       recipient_key: be32(keys.recipient),
       decoy_key: be32(keys.decoy),
       root: be32(tree.root()),
-      nullifier: be32(nullifier),
+      nullifier: be32(BigInt(input.nullifier)),
       leaves: tree.leaves.map(be32),
     },
     null,
     2,
-  ),
+  ) + "\n",
 );
 console.log(`fixtures written to ${path.relative(ROOT, OUT)}`);
 process.exit(0);

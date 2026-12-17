@@ -8,10 +8,11 @@ include "./lib/merkle.circom";
 // zk-Nómina — Privacy-aware proof of earnings.
 //
 // Statement proven:
-//   "I know `secret` such that N distinct payroll receipts recorded by the
-//    PayslipRouter contract under key K = Poseidon(secret) are in the tree
-//    with root `root`, all fall in [periodStart, periodEnd], and their sum
-//    is >= threshold. This proof is bound to (verifierId, challenge)."
+//   "I know `secret` such that N payroll receipts recorded by the nomina
+//    contract under key K = Poseidon(secret) are in the tree with root `root`,
+//    they fall in N CONSECUTIVE periods inside [periodStart, periodEnd]
+//    (one receipt per period), and their sum is >= threshold.
+//    This proof is bound to (verifierId, challenge)."
 //
 // Leaf layout (computed ON-CHAIN by the contract at payment time):
 //   leaf = Poseidon(K, amount, period, employerId, paymentId)
@@ -98,9 +99,14 @@ template IncomeProof(N, DEPTH) {
         leEnd[i].in[1] <== periodEnd;
         leEnd[i].out === 1;
 
-        // Anti double-counting: paymentIds strictly increasing => all distinct.
-        // paymentId is a unique counter assigned by the contract.
         if (i > 0) {
+            // Statement B: one receipt per period, periods CONSECUTIVE
+            // ("3 payslips for 3 months in a row"). Since each leaf has exactly
+            // one period, this also makes the N receipts distinct.
+            period[i] === period[i - 1] + 1;
+
+            // Defence in depth against double counting: paymentIds strictly
+            // increasing (unique counter assigned by the contract).
             increasing[i] = LessThan(32);
             increasing[i].in[0] <== paymentId[i - 1];
             increasing[i].in[1] <== paymentId[i];
