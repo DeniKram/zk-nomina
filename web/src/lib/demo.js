@@ -40,16 +40,18 @@ const rand = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1));
  * me: user's address (must already be registered).
  * plan: amounts (whole XLM) per period for the user; crowd: number of others.
  */
-export async function runPayroll(me, log, { plan = [1200, 900, 1500], extra = 300, crowd = 6 } = {}) {
+export async function runPayroll(me, log, { plan = [1200, 900, 1500], extra = 300, crowd = 5 } = {}) {
   const payers = [demoKey("payer-1"), demoKey("payer-2"), demoKey("payer-3")];
   const people = Array.from({ length: crowd }, (_, i) => demoKey(`crowd-${i + 1}`));
 
   log.add(`Preparing ${payers.length} demo payers and ${crowd} other demo freelancers (friendbot)…`);
-  await Promise.all(payers.map(ensurePayer));
-  await Promise.all(people.map(async (kp) => {
+  // friendbot in parallel (independent accounts), contract writes one by one
+  await Promise.all([...payers, ...people].map((kp) => fund(kp.publicKey())));
+  for (const kp of payers) await ensurePayer(kp);
+  for (const kp of people) {
     await ensureRecipient(kp);
-    await ensurePayer(kp); // crowd members also pay each other, in parallel
-  }));
+    await ensurePayer(kp); // crowd members also pay each other
+  }
   log.add("Accounts ready.", "done");
 
   // amounts for the crowd: different monthly incomes -> different provable totals
@@ -61,19 +63,25 @@ export async function runPayroll(me, log, { plan = [1200, 900, 1500], extra = 30
   // Build a run of 3 CONSECUTIVE periods using the periods the contract actually
   // recorded (a tx can land a period later than planned under load).
   const run = []; // my receipts in the current consecutive run
+  // Payments run ONE AT A TIME: they all write the same contract state, and
+  // same-ledger writers would fail (see stellar.js call()). Yours goes first,
+  // so it lands in the intended period.
+  const retry = (who) => (n, status) => log.add(`${who}: transaction ${status}, retrying (${n + 1}/3)…`);
   const payMe = async (m) => {
     const payer = payers[m];
-    const jobs = [call(keypairSigner(payer), "pay", { employer: payer.publicKey(), recipient: me, amount: toBase(plan[m]) })];
-    people.forEach((kp, i) => {
-      const from = people[(i + 1) % people.length]; // neighbour pays: one tx per source account
-      jobs.push(call(keypairSigner(from), "pay", { employer: from.publicKey(), recipient: kp.publicKey(), amount: toBase(crowdPlan[i][m]) }));
-    });
-    const results = await Promise.allSettled(jobs);
-    if (results[0].status === "rejected") throw new Error(`your payment failed: ${results[0].reason?.message ?? results[0].reason}`);
-    const failed = results.slice(1).filter((r) => r.status === "rejected").length;
-    const index = Number(results[0].value.value);
+    const mine = await call(keypairSigner(payer), "pay", { employer: payer.publicKey(), recipient: me, amount: toBase(plan[m]) }, { onRetry: retry("your payment") });
+    const index = Number(mine.value);
     const [rec] = await read("receipts", { from: index, count: 1 });
-    return { hash: results[0].value.hash, period: Number(rec.period), failed };
+    let failed = 0;
+    for (const [i, kp] of people.entries()) {
+      const from = people[(i + 1) % people.length];
+      try {
+        await call(keypairSigner(from), "pay", { employer: from.publicKey(), recipient: kp.publicKey(), amount: toBase(crowdPlan[i][m]) });
+      } catch {
+        failed++;
+      }
+    }
+    return { hash: mine.hash, period: Number(rec.period), failed };
   };
 
   for (let attempt = 1; run.length < 3; attempt++) {
@@ -83,7 +91,7 @@ export async function runPayroll(me, log, { plan = [1200, 900, 1500], extra = 30
       const target = run[m - 1].period + 1;
       await waitForPeriod(target, (left) => log.add(`Waiting for month ${m + 1} (period ${target}) … ~${left}s`));
     }
-    await earlyInPeriod(20, log);
+    await earlyInPeriod(20, log); // your payment needs only ~6 s of the period
     log.add(`Month ${m + 1}: paying you ${plan[m].toLocaleString()} XLM + ${crowd} other freelancers…`);
     const got = await payMe(m);
     const expected = m > 0 ? run[m - 1].period + 1 : got.period;

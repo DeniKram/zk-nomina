@@ -1,6 +1,6 @@
 // Chain access for the browser: contract clients (Freighter or in-browser key),
 // read calls, friendbot, demo bot accounts. Mirrors scripts/testnet/nomina.mjs.
-import { contract, Keypair, rpc } from "@stellar/stellar-sdk";
+import { contract, Keypair, rpc, scValToNative } from "@stellar/stellar-sdk";
 import { config } from "./config.js";
 import { sleep } from "./format.js";
 
@@ -39,15 +39,44 @@ export async function read(method, args) {
   return unwrap(tx.result);
 }
 
-/** Signed call: returns { hash, value }. */
-export async function call(signer, method, args) {
+/**
+ * Signed call: returns { hash, value }.
+ *
+ * Every pay() touches the same contract state (tree, receipt page). Two such
+ * transactions in one ledger were simulated against the same old state, so
+ * the second can exceed its declared resources and FAIL on-chain. A FAILED
+ * transaction changes nothing, so we re-simulate against fresh state and
+ * resend (up to 3 attempts). Submission and polling are done here instead of
+ * signAndSend() to see the real status.
+ */
+export async function call(signer, method, args, { attempts = 3, onRetry } = {}) {
   const c = await nominaClient(signer);
-  const tx = await c[method](args, CALL_OPTS);
-  const sent = await tx.signAndSend();
-  return {
-    hash: sent.sendTransactionResponse?.hash ?? sent.getTransactionResponse?.txHash,
-    value: unwrap(sent.result),
-  };
+  for (let attempt = 1; ; attempt++) {
+    const tx = await c[method](args, CALL_OPTS);
+    const simError = tx.simulation && "error" in tx.simulation ? String(tx.simulation.error) : null;
+    if (simError) {
+      const m = simError.match(/Error\(Contract, #(\d+)\)/);
+      throw new Error(m ? `contract rejected ${method}: error #${m[1]}` : `simulation failed: ${simError.slice(0, 200)}`);
+    }
+    await tx.sign();
+    const sent = await server().sendTransaction(tx.signed);
+    let status = sent.status;
+    let res = null;
+    if (status !== "ERROR") {
+      for (let i = 0; i < 40; i++) {
+        res = await server().getTransaction(sent.hash);
+        if (res.status !== rpc.Api.GetTransactionStatus.NOT_FOUND) break;
+        await sleep(1500);
+      }
+      status = res?.status;
+    }
+    if (status === rpc.Api.GetTransactionStatus.SUCCESS) {
+      return { hash: sent.hash, value: res.returnValue ? scValToNative(res.returnValue) : undefined };
+    }
+    if (attempt >= attempts) throw new Error(`${method}: transaction ${status ?? "not confirmed"} after ${attempt} attempts (${sent.hash?.slice(0, 10)}…)`);
+    onRetry?.(attempt, status);
+    await sleep(1000 + Math.random() * 2000); // let the ledger close, de-synchronize retries
+  }
 }
 
 /** Signer from an in-browser keypair (demo employers, relayer, demo verifier). */

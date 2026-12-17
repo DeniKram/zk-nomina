@@ -128,7 +128,7 @@ async function renderSlips(box, w) {
       : h("p", { class: "muted" }, "No payslips yet."),
     h("hr"),
     h("p", { class: "muted small" },
-      `Demo: three bot employers pay you in three consecutive “months” (${config().periodSecs} s each), while ${6} other demo freelancers get paid too — so the privacy analysis has a crowd to hide in. `,
+      `Demo: three bot employers pay you in three consecutive “months” (${config().periodSecs} s each), while 5 other demo freelancers get paid too — so the privacy analysis has a crowd to hide in. `,
       `The network now holds ${receipts.length} receipts from ${new Set(receipts.map((r) => r.recipient)).size} wallets.`),
     registered ? run : h("p", { class: "small muted" }, "Register your key first (step 1)."),
     log.el,
