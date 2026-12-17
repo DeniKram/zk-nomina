@@ -1,0 +1,122 @@
+{
+  "network": "testnet",
+  "passphrase": "Test SDF Network ; September 2015",
+  "circuit": "income-v2-b",
+  "txs": {
+    "token_trustlines_and_funding": {
+      "hash": "41a2ca6494f0dc039b0621ddd1f2f2969d3ee548b8b90a9a429490058ab32401",
+      "url": "https://stellar.expert/explorer/testnet/tx/41a2ca6494f0dc039b0621ddd1f2f2969d3ee548b8b90a9a429490058ab32401"
+    },
+    "token_sac_deploy": {
+      "hash": "0b00b9c80da846933d2b49e95a75391ee46030e9052b38e59f312b71d438ec6d",
+      "url": "https://stellar.expert/explorer/testnet/tx/0b00b9c80da846933d2b49e95a75391ee46030e9052b38e59f312b71d438ec6d"
+    },
+    "upload_wasm": {
+      "hash": "8e39b206044a7836279c91445757f6da91aee56dc41d5906d7f03844d103cf2f",
+      "url": "https://stellar.expert/explorer/testnet/tx/8e39b206044a7836279c91445757f6da91aee56dc41d5906d7f03844d103cf2f"
+    },
+    "deploy": {
+      "hash": "72ae0afb32fd58fe589b2f5577325e198592b4aec8aca100825b4bfa0d4fbfbc",
+      "url": "https://stellar.expert/explorer/testnet/tx/72ae0afb32fd58fe589b2f5577325e198592b4aec8aca100825b4bfa0d4fbfbc",
+      "cpu": 16071794
+    },
+    "add_employer_1": {
+      "hash": "f5aac609391747d8c49239073ffce0f77983abe9645bf73cefeceb6de331f4fa",
+      "url": "https://stellar.expert/explorer/testnet/tx/f5aac609391747d8c49239073ffce0f77983abe9645bf73cefeceb6de331f4fa",
+      "cpu": 1112920
+    },
+    "add_employer_2": {
+      "hash": "089c092b052645b38d30ad3ed38c9d299fe43e5bb3e336dd29bec1389b776c9c",
+      "url": "https://stellar.expert/explorer/testnet/tx/089c092b052645b38d30ad3ed38c9d299fe43e5bb3e336dd29bec1389b776c9c",
+      "cpu": 1112920
+    },
+    "add_employer_3": {
+      "hash": "e0418fa7bc2d3aa46ca77ed0ca748cde452821ff58a04346431185c2fe71790d",
+      "url": "https://stellar.expert/explorer/testnet/tx/e0418fa7bc2d3aa46ca77ed0ca748cde452821ff58a04346431185c2fe71790d",
+      "cpu": 1112920
+    },
+    "register_recipient": {
+      "hash": "fe04ba5dca0268dd7d189e1706465311dfaec3edafd085bbfa6e9e93b903d7f2",
+      "url": "https://stellar.expert/explorer/testnet/tx/fe04ba5dca0268dd7d189e1706465311dfaec3edafd085bbfa6e9e93b903d7f2",
+      "cpu": 915124
+    },
+    "register_decoy": {
+      "hash": "2c097600a8a49134bd7a8a437541788bf9d0ef61ccc1eaa5edd4be2c070774b3",
+      "url": "https://stellar.expert/explorer/testnet/tx/2c097600a8a49134bd7a8a437541788bf9d0ef61ccc1eaa5edd4be2c070774b3",
+      "cpu": 915124
+    },
+    "pay_1": {
+      "hash": "8b7f0a9dde604cf18f6d85ac8389bff4247d6dbd978a22625ea99b1e041310f2",
+      "url": "https://stellar.expert/explorer/testnet/tx/8b7f0a9dde604cf18f6d85ac8389bff4247d6dbd978a22625ea99b1e041310f2",
+      "cpu": 20864857
+    },
+    "pay_decoy": {
+      "hash": "94df6d2f37a79e3f8b6db60a2afebb9cfca263778afb382870e64d87eb2d0621",
+      "url": "https://stellar.expert/explorer/testnet/tx/94df6d2f37a79e3f8b6db60a2afebb9cfca263778afb382870e64d87eb2d0621",
+      "cpu": 20912526
+    },
+    "pay_2": {
+      "hash": "e3d94186e1934ae48b7e6b7a5dd282d7da352653a2272a65d75bcd17ddd86d02",
+      "url": "https://stellar.expert/explorer/testnet/tx/e3d94186e1934ae48b7e6b7a5dd282d7da352653a2272a65d75bcd17ddd86d02",
+      "cpu": 20942894
+    },
+    "pay_2_extra": {
+      "hash": "e6cdd931157738b56188ef11d243bc372ee8aa42a80acd8258aacbe4731dedd8",
+      "url": "https://stellar.expert/explorer/testnet/tx/e6cdd931157738b56188ef11d243bc372ee8aa42a80acd8258aacbe4731dedd8",
+      "cpu": 20975557
+    },
+    "pay_3": {
+      "hash": "6e9bef6d1ae471b5bc7b00e0889dd17f6f9573f6b5dbb2168cb82fae71d92075",
+      "url": "https://stellar.expert/explorer/testnet/tx/6e9bef6d1ae471b5bc7b00e0889dd17f6f9573f6b5dbb2168cb82fae71d92075",
+      "cpu": 21008666
+    },
+    "create_request": {
+      "hash": "a750496839e344018fc1170a55a2c0560851d47f1ec2e3157f663aa01e59223f",
+      "url": "https://stellar.expert/explorer/testnet/tx/a750496839e344018fc1170a55a2c0560851d47f1ec2e3157f663aa01e59223f",
+      "cpu": 1353194
+    },
+    "submit_proof": {
+      "hash": "57d025af6404c89e64b3bdac698034de6d0efd9cdbd8ea766913af789afdf49e",
+      "url": "https://stellar.expert/explorer/testnet/tx/57d025af6404c89e64b3bdac698034de6d0efd9cdbd8ea766913af789afdf49e",
+      "cpu": 37888270
+    },
+    "create_request_2": {
+      "hash": "784c774ed90e6dfc11b410044e605b0cb0a9ac7754f05944677efa7726be90d9",
+      "url": "https://stellar.expert/explorer/testnet/tx/784c774ed90e6dfc11b410044e605b0cb0a9ac7754f05944677efa7726be90d9",
+      "cpu": 1278112
+    }
+  },
+  "rejections": {
+    "replay_same_request": "Error(Contract, #14)",
+    "proof_for_other_request": "Error(Contract, #16)"
+  },
+  "contract_id": "CBRXZDFKMHOKHEKFDEFTXRHGBURCMLK2MDDIOXWDPQQL75KJAIMWZBEU",
+  "contract_url": "https://stellar.expert/explorer/testnet/contract/CBRXZDFKMHOKHEKFDEFTXRHGBURCMLK2MDDIOXWDPQQL75KJAIMWZBEU",
+  "wasm_sha256": "e01302c1cfa6e79da353a6649ca958692562ea4687c3abf6488f5d152e662855",
+  "token": {
+    "code": "tUSDC",
+    "issuer": "GCG2NFLZW2FIW67R3KU263LJIBSNBL6RCKE35J4OLWLPE6UBUVGUWEGC",
+    "contract_id": "CAR7IWF2KLW2GHW3JBPD4MPZ7YYN65PXV7KY57VZ6IRXXDQA6YCT6LFO",
+    "note": "demo token, not real USDC"
+  },
+  "period_secs": 60,
+  "config": {
+    "wasm_sha256": "e01302c1cfa6e79da353a6649ca958692562ea4687c3abf6488f5d152e662855",
+    "vk_sha256": "42043cf2472b0d93da41cdfd10db1c165fe4e5630f2db6edbc3236a269324009",
+    "circuit": "income-v2-b",
+    "period_secs": 60,
+    "rpc": "default"
+  },
+  "request": {
+    "id": "1",
+    "threshold": "30000000000",
+    "periods": [
+      29959009,
+      29959010,
+      29959011
+    ]
+  },
+  "receipts_in_tree": 5,
+  "root": "18875990325074122885462363352573651520700177879476737471260640540799671686187",
+  "finished_at": "2026-12-17T20:51:26.812Z"
+}
