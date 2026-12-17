@@ -41,7 +41,7 @@ not the wallet, not which receipts were used.
 | Soroban contract `contracts/nomina` (router, Merkle tree, Groth16 verifier, requests) | ✅ working, 20 tests (incl. auth, receipt log paging, TTL policy, open-payers demo mode) |
 | Poseidon compatibility Circom ↔ JS ↔ Soroban (52 vectors, arities 1/2/3/5, edge values) | ✅ passing |
 | Real proof generated off-chain and verified by the contract (test) | ✅ passing |
-| Web app `web/` (freelancer / verifier / for contracts), Freighter, browser proving | ✅ built, proving tested in Chrome (1.3 s); public demo deploy pending |
+| Web app `web/` (freelancer / verifier / for contracts), Freighter or demo account, browser proving | ✅ live on GitHub Pages, proving tested in Chrome (1.3 s) |
 | Privacy Risk Analyzer (exact statement-B anonymity sets, k-safe threshold) | ✅ `scripts/lib/analyzer.mjs`, tested |
 
 ### Measured costs (Soroban test env, `cost_estimate`)
@@ -176,6 +176,11 @@ entries are restored automatically.
 Maintainers only: `npm run build:circuit` + `npm run artifacts:pin` (see above).
 
 ## Deployments
+
+**Live web app:** https://denikram.github.io/zk-nomina/ — public demo contract
+[`CAUZTSJKJX45TT4NG6UXLW7YNM3J3VIKRK5SG2O6AEGJCAH5VYQB3EEA`](https://stellar.expert/explorer/testnet/contract/CAUZTSJKJX45TT4NG6UXLW7YNM3J3VIKRK5SG2O6AEGJCAH5VYQB3EEA)
+(`open_payers = true`, testnet XLM as demo currency, 60-second months). Works with Freighter (Testnet)
+or with an in-browser demo account.
 
 **Stellar testnet** — full end-to-end run, 17 transactions, all `SUCCESS`
 ([evidence JSON](evidence/testnet-2026-12-17T19-54-31-389Z.json)).

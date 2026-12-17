@@ -2,6 +2,7 @@
 // verifier, create_request. It never signs anything related to a proof.
 import * as freighter from "@stellar/freighter-api";
 import { config } from "./config.js";
+import { demoKey, fund, keypairSigner } from "./stellar.js";
 
 let current = null;
 const listeners = new Set();
@@ -49,8 +50,22 @@ export async function connect() {
   return current;
 }
 
+/**
+ * Demo account: an in-browser keypair (localStorage), funded by friendbot.
+ * For judges without Freighter. Clearly labelled in the UI.
+ */
+export async function connectDemo() {
+  const kp = demoKey("freelancer");
+  await fund(kp.publicKey());
+  current = { ...keypairSigner(kp), demo: true };
+  localStorage.setItem("nomina.wallet", "demo");
+  emit();
+  return current;
+}
+
 /** Reconnect silently if the user connected before. */
 export async function restore() {
+  if (localStorage.getItem("nomina.wallet") === "demo") return connectDemo().catch(() => null);
   if (localStorage.getItem("nomina.wallet") !== "freighter") return null;
   try {
     if (!(await freighter.isAllowed()).isAllowed) return null;

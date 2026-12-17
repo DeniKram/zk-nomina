@@ -84,17 +84,35 @@ async function render(root, requestId, rerender) {
   const log = activityLog();
   const proveBtn = h("button", { disabled: !a.canProve }, "Generate proof & submit");
   proveBtn.onclick = () => busy(proveBtn, log, async () => {
-    log.add("Generating the Groth16 proof in your browser (secret stays here)…");
-    const { args, ms } = await prove({ secret, receipts, tree, picked: picked.receipts, request: req, requestId });
-    log.add(`Proof generated and checked locally in ${(ms / 1000).toFixed(1)} s`, "done");
+    const expiresAt = Number(req.expires_at);
+    if (Date.now() / 1000 > expiresAt - 30) throw new Error("this request has expired (or is about to) — ask the verifier for a new one");
+
+    let tr = tree;
+    let rs = receipts;
+    let args;
+    for (let attempt = 1; ; attempt++) {
+      log.add(attempt === 1 ? "Generating the Groth16 proof in your browser (secret stays here)…" : "Re-generating the proof against the fresh tree…");
+      const out = await prove({ secret, receipts: rs, tree: tr, picked: picked.receipts, request: req, requestId });
+      log.add(`Proof generated and checked locally in ${(out.ms / 1000).toFixed(1)} s`, "done");
+      args = out.args;
+      // The contract accepts only its last 30 roots. Other payments may have
+      // landed while you read the analysis — check right before submitting.
+      if (await read("is_known_root", { root: args.root })) break;
+      if (attempt >= 2) throw new Error("the receipt tree keeps changing too fast — please try again in a moment");
+      log.add("The receipt tree moved on since this page loaded — rebuilding it from the contract…");
+      rs = await loadReceipts();
+      tr = await buildTree(rs);
+    }
+
     const relayer = ephemeralKey();
     log.add(`Creating a one-time relayer account ${relayer.publicKey().slice(0, 6)}… so your wallet never appears in this transaction`);
     await fund(relayer.publicKey());
     log.add("Submitting the proof to the contract…");
     const r = await call(keypairSigner(relayer), "submit_proof", args);
+    const after = await read("get_request", { request_id: BigInt(requestId) });
+    if (after.status?.tag !== "Verified") throw new Error(`submitted, but the request status is ${after.status?.tag ?? after.status}`);
     const li = log.add("Verified on-chain. ", "done");
     li.lastChild.append(link(txUrl(r.hash), "View transaction"));
-    const after = await read("get_request", { request_id: BigInt(requestId) });
     header.replaceWith(statementCard(requestId, after));
     proveBtn.replaceWith(h("div", { class: "verified-big" }, "✓ Income verified"));
   });
