@@ -2,8 +2,9 @@
 extern crate std;
 
 use soroban_sdk::{
-    testutils::{Address as _, Ledger},
+    testutils::{storage::Persistent as _, Address as _, Deployer as _, Ledger},
     token::StellarAssetClient,
+    xdr::ToXdr,
     Address, Env, U256,
 };
 use std::println;
@@ -78,7 +79,8 @@ fn receipts_paging_across_page_boundaries() {
     for i in 0..70i128 {
         c.pay(&employer, &recipient, &(i + 1));
     }
-    assert_eq!(c.receipts(&0, &1000).len(), 70); // capped by total
+    assert_eq!(c.receipts(&0, &1000).len(), 32); // capped per call
+    assert_eq!(c.receipts(&64, &1000).len(), 6); // capped by total
     let mid = c.receipts(&30, &5); // crosses page 0 -> 1
     assert_eq!(mid.len(), 5);
     for (k, r) in mid.iter().enumerate() {
@@ -91,15 +93,48 @@ fn receipts_paging_across_page_boundaries() {
 }
 
 #[test]
-fn receipts_call_cap_is_256() {
+fn receipts_page_fits_network_return_limit() {
+    // txMaxContractEventsSizeBytes (events + return value) is 16 KB on testnet.
     let env = Env::default();
     let (c, employer, recipient) = setup(&env);
     env.ledger().set_timestamp(6_000);
-    for i in 0..300i128 {
-        c.pay(&employer, &recipient, &(i + 1));
+    for _ in 0..40 {
+        c.pay(&employer, &recipient, &1_000); // i128 has a fixed XDR size
     }
-    assert_eq!(c.receipts(&0, &300).len(), 256);
-    assert_eq!(c.receipts(&256, &300).len(), 44);
+    let page = c.receipts(&0, &100);
+    assert_eq!(page.len(), 32);
+    let bytes = page.to_xdr(&env).len();
+    println!("receipts(0, 32) return value: {bytes} bytes of XDR");
+    assert!(bytes < 12_000, "page too large: {bytes}");
+}
+
+#[test]
+fn reads_and_writes_never_extend_ttl_but_extend_ttl_does() {
+    let env = Env::default();
+    let (c, employer, recipient) = setup(&env);
+    env.ledger().set_timestamp(6_000);
+    c.pay(&employer, &recipient, &5);
+    let id = c.address.clone();
+    let page_key = crate::storage::DataKey::ReceiptPage(0);
+    let inst0 = env.deployer().get_contract_instance_ttl(&id);
+    let page0 = env.as_contract(&id, || env.storage().persistent().get_ttl(&page_key));
+
+    // more traffic, reads included: no implicit extension
+    c.pay(&employer, &recipient, &6);
+    c.receipts(&0, &32);
+    c.root();
+    assert_eq!(env.deployer().get_contract_instance_ttl(&id), inst0);
+    assert_eq!(env.as_contract(&id, || env.storage().persistent().get_ttl(&page_key)), page0);
+
+    // explicit extension: instance, code and receipt pages
+    let target = 500_000u32;
+    c.extend_ttl(&target);
+    assert!(env.deployer().get_contract_instance_ttl(&id) >= target);
+    assert!(env.as_contract(&id, || env.storage().persistent().get_ttl(&page_key)) >= target);
+    println!(
+        "TTL before extend_ttl: instance {inst0}, receipt page {page0}; after: {}",
+        env.deployer().get_contract_instance_ttl(&id)
+    );
 }
 
 #[test]

@@ -1,10 +1,15 @@
-// Typed-ish wrapper around the nomina contract via stellar-sdk contract.Client.
+// Wrapper around the nomina contract via stellar-sdk contract.Client.
 // Argument encoding comes from the contract's own spec (U256 <- bigint,
 // BytesN <- Buffer, structs <- objects), so no hand-built ScVals.
+//
+// Every call passes { restore: true }: entries get only the network's minimum
+// TTL (the contract never extends implicitly), so an archived entry is
+// restored automatically instead of failing the call.
 import { contract } from "@stellar/stellar-sdk";
 import { RPC_URL, PASSPHRASE } from "./config.mjs";
 
 const { Client, basicNodeSigner } = contract;
+const CALL_OPTS = { restore: true };
 
 function options(kp) {
   return {
@@ -15,12 +20,12 @@ function options(kp) {
   };
 }
 
-/** Deploys with constructor args; returns { contractId, hash }. */
+/** Deploys with constructor args; returns { contractId, hash, cpu }. */
 export async function deploy(kp, wasmHashHex, ctorArgs) {
   const tx = await Client.deploy(ctorArgs, { ...options(kp), wasmHash: wasmHashHex, format: "hex" });
+  const instructions = cpu(tx);
   const sent = await tx.signAndSend();
-  const client = sent.result;
-  return { contractId: client.options.contractId, hash: txHash(sent) };
+  return { contractId: sent.result.options.contractId, hash: txHash(sent), cpu: instructions };
 }
 
 /** Client bound to one signer. */
@@ -38,49 +43,44 @@ export function unwrap(v) {
   return v;
 }
 
-/** CPU instructions from the simulation of an assembled transaction. */
+/** CPU instructions from simulation (SDK 17: xdr fields are properties). */
 export function cpu(tx) {
-  try {
-    return Number(tx.simulationData.transactionData.build().resources().instructions());
-  } catch {
-    return null;
-  }
+  return Number(tx.simulationData?.transactionData?.resources?.instructions ?? NaN) || null;
 }
 
-/** Signs and sends a contract call; returns { hash, value, cpu }. */
-export async function send(txPromise) {
-  const tx = await txPromise;
+/** Signs and sends client[method](args); returns { hash, value, cpu }. */
+export async function send(client, method, args) {
+  const tx = await client[method](args, CALL_OPTS);
   const instructions = cpu(tx);
   const sent = await tx.signAndSend();
   return { hash: txHash(sent), value: unwrap(sent.result), cpu: instructions };
 }
 
-/** Simulation only (read calls). */
-export async function read(txPromise) {
-  const tx = await txPromise;
+/** Read call (simulation only). */
+export async function read(client, method, args) {
+  const tx = await client[method](args, CALL_OPTS);
   return unwrap(tx.result);
 }
 
+const CONTRACT_ERROR = /Error\(Contract, #(\d+)\)/;
+
 /**
- * Expects the call to be rejected; returns the contract error message.
- * Throws if it unexpectedly succeeds in simulation.
+ * Asserts that client[method](args) is rejected by the CONTRACT with error
+ * #code (simulation only, nothing is sent). RPC failures, timeouts, other
+ * errors and unexpected success all throw.
  */
-export async function expectReject(txPromise) {
-  let tx;
+export async function expectContractError(client, method, args, code) {
+  let text;
   try {
-    tx = await txPromise;
+    const tx = await client[method](args, CALL_OPTS);
+    text = tx.simulation && "error" in tx.simulation ? String(tx.simulation.error) : undefined;
+    if (text === undefined) throw new Error(`${method}: expected contract error #${code}, but simulation succeeded`);
   } catch (e) {
-    return String(e.message || e).slice(0, 300);
+    if (String(e.message).includes("expected contract error")) throw e;
+    text = String(e.message || e);
   }
-  let r;
-  try {
-    r = tx.result;
-  } catch (e) {
-    return String(e.message || e).slice(0, 300);
-  }
-  if (r && typeof r.isErr === "function" && r.isErr()) {
-    const err = r.unwrapErr();
-    return `contract error ${err?.message ?? JSON.stringify(err)}`;
-  }
-  throw new Error("expected rejection but simulation succeeded");
+  const m = text.match(CONTRACT_ERROR);
+  if (!m) throw new Error(`${method}: expected contract error #${code}, got a non-contract failure: ${text.slice(0, 300)}`);
+  if (Number(m[1]) !== code) throw new Error(`${method}: expected contract error #${code}, got #${m[1]}`);
+  return `Error(Contract, #${code})`;
 }

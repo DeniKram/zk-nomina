@@ -31,7 +31,7 @@ pub use errors::Error;
 pub use types::{Proof, Receipt, Request, RequestStatus, VerifyingKey};
 
 use events::{IncomeVerified, PaymentRecorded, RequestCreated};
-use storage::{bump_instance, get_inst, get_p, has_p, next_u32, next_u64, set_inst, set_p, DataKey};
+use storage::{extend_p, get_inst, get_p, has_p, next_u32, next_u64, set_inst, set_p, DataKey};
 
 /// Number of public inputs of circuits/income.circom.
 const N_PUBLIC: u32 = 7;
@@ -64,7 +64,6 @@ impl Nomina {
         set_inst(&env, &DataKey::NextVerifierId, &1u32);
         set_inst(&env, &DataKey::NextRequestId, &1u64);
         merkle::init(&env);
-        bump_instance(&env);
         Ok(())
     }
 
@@ -80,7 +79,6 @@ impl Nomina {
         }
         let id = next_u32(&env, &DataKey::NextEmployerId);
         set_p(&env, &key, &id);
-        bump_instance(&env);
         Ok(id)
     }
 
@@ -105,7 +103,6 @@ impl Nomina {
         }
         set_p(&env, &owner, &recipient);
         set_p(&env, &k, &key);
-        bump_instance(&env);
         Ok(())
     }
 
@@ -161,7 +158,6 @@ impl Nomina {
             root: merkle::current_root(&env),
         }
         .publish(&env);
-        bump_instance(&env);
         Ok(index)
     }
 
@@ -224,7 +220,6 @@ impl Nomina {
             period_end,
         }
         .publish(&env);
-        bump_instance(&env);
         Ok(id)
     }
 
@@ -275,8 +270,21 @@ impl Nomina {
             verifier: req.verifier,
         }
         .publish(&env);
-        bump_instance(&env);
         Ok(true)
+    }
+
+    // --------------------------------------------------------------------- ttl
+
+    /// Keeps the contract alive: extends instance + Wasm code and every receipt
+    /// page to live `ledgers` more ledgers (the host clamps to the network max).
+    /// Anyone may call it and pays the rent; nothing else extends TTL.
+    pub fn extend_ttl(env: Env, ledgers: u32) {
+        env.storage().instance().extend_ttl(ledgers, ledgers);
+        let total: u32 = get_inst(&env, &DataKey::NextIndex);
+        let pages = total.div_ceil(receipts::PAGE_SIZE);
+        for page in 0..pages {
+            extend_p(&env, &DataKey::ReceiptPage(page), ledgers);
+        }
     }
 
     // ------------------------------------------------------------------- views
@@ -303,7 +311,8 @@ impl Nomina {
         u32::try_from(p).map_err(|_| Error::PeriodOverflow)
     }
 
-    /// Stored receipts [from, from + count), at most 256 per call. Lets any
+    /// Stored receipts [from, from + count), at most 32 per call (one page;
+    /// keeps the return value well under the network's 16 KB events+return limit). Lets any
     /// client rebuild the Merkle tree without relying on event retention.
     pub fn receipts(env: Env, from: u32, count: u32) -> Vec<Receipt> {
         let total: u32 = get_inst(&env, &DataKey::NextIndex);

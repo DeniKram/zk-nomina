@@ -1,13 +1,15 @@
 //! On-chain receipt log, paged. Leaf i lives in page i / PAGE_SIZE.
-//! Paging keeps reads cheap: the whole 4096-leaf tree is 128 storage entries,
-//! and one `receipts` call returns up to MAX_PER_CALL receipts.
+//! Paging keeps reads cheap: the whole 4096-leaf tree is 128 storage entries.
+//! One `receipts` call returns at most MAX_PER_CALL receipts: 32 receipts are
+//! ~7.7 KB of XDR, safely under txMaxContractEventsSizeBytes (16 KB on
+//! testnet), which also bounds the return value.
 use soroban_sdk::{Env, Vec};
 
 use crate::storage::{get_p, set_p, DataKey};
 use crate::types::Receipt;
 
 pub const PAGE_SIZE: u32 = 32;
-pub const MAX_PER_CALL: u32 = 256; // 8 pages per call
+pub const MAX_PER_CALL: u32 = 32;
 
 /// Appends the receipt for leaf `index` (must be the next index).
 pub fn append(env: &Env, index: u32, receipt: Receipt) {

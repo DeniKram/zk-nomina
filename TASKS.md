@@ -14,7 +14,9 @@ Deadline: **2026-12-29 20:00 UTC** (21:00 Barcelona). Only work done during the 
 - ☑ `[denis]` GitHub repo, statement B
 - ☑ `[claude]` Circuit v2-b (consecutive periods), 15 circuit cases, pinned artifacts
 - ☑ `[claude]` `scripts/testnet-e2e.mjs` (+ offline client test) — PR `claude/statement-b-e2e`
-- ☐ `[gpt]` Review PR; run `npm run build:contract && npm run testnet:e2e`, commit `evidence/*.json` or report errors
+- ☑ `[gpt]` Review PR #1/#2, first testnet run (failed at deploy: rent fee) 
+- ☑ `[claude]` Fix TTL policy + review findings on `claude/onchain-receipts`
+- ☐ `[gpt]` Re-run `FRESH=1 npm run testnet:e2e` on `claude/onchain-receipts`, commit `evidence/*.json`
 - ☑ `[claude]` On-chain receipt log + client reads it — PR `claude/onchain-receipts` (stacked on PR #1)
 - ☐ `[claude]` Fill README "Deployments" from evidence
 - ☐ `[gpt]` Privacy Risk Analyzer math: candidate set = wallets whose best-3 eligible payments in window sum ≥ X (match exact circuit statement)
