@@ -26,3 +26,9 @@ a new entry that explains why. Format: date — decision — reason — who.
 - 2026-12-17 — Web app: static site (GitHub Pages/Vercel), no own backend; Freighter for signing, browser proving, Stellar public RPC — Denis/Claude
 - 2026-12-17 — **TTL policy**: no implicit TTL extension anywhere (reads never write); explicit `extend_ttl(ledgers)` for instance + code + receipt pages; clients use `restore: true`. Reason: deploy failed on testnet with ~617 XLM resource fee (> uint32 tx fee) because the constructor extended instance+code (66 KB) to ~1 year. Fee bump rejected as a fix: it hides a real cost that would be paid on mainnet — GPT found, Claude fixed
 - 2026-12-17 — e2e asserts exact contract errors (#14, #16) and `Verified` status; event cross-check fails on data mismatch, tolerates expiry; resumed state bound to Wasm hash, VK, circuit, period — GPT review
+- 2026-12-17 — Demo verifier persona: landlord as the main story + "For contracts" page (a lender contract reads `Verified`); UI in English — Denis ("do what's best")
+- 2026-12-17 — `open_payers` constructor flag: demo instance lets payers self-register (true); production/e2e use admin approval (false). Honest trust model stated in README — Claude
+- 2026-12-17 — Public demo currency: native testnet XLM (friendbot, no trustlines); e2e keeps the tUSDC demo token — Claude
+- 2026-12-17 — Proof submission through a one-time in-browser relayer account (friendbot-funded): the freelancer's wallet never appears in the verification tx — Claude
+- 2026-12-17 — Privacy Risk Analyzer v1: anonymity set = wallets whose best 3-consecutive-period total in the window ≥ threshold (exact circuit statement); suggests the highest threshold keeping k ≥ 5 — Claude (GPT to review the math)
+- 2026-12-17 — Web app: Vite + plain DOM (no framework), shares scripts/lib with the tests; GitHub Pages via Actions — Claude

@@ -38,11 +38,11 @@ not the wallet, not which receipts were used.
 | Pinned Groth16 artifacts (`artifacts/`, SHA-256 manifest) | ✅ |
 | Wallet-side client: on-chain receipts (+ events cross-check) → tree → receipt picking → proof (offline test) | ✅ |
 | Full testnet scenario `npm run testnet:e2e` | ✅ 17 tx on testnet (see Deployments) |
-| Soroban contract `contracts/nomina` (router, Merkle tree, Groth16 verifier, requests) | ✅ working, 19 tests (incl. auth requirements, receipt log paging, TTL policy) |
+| Soroban contract `contracts/nomina` (router, Merkle tree, Groth16 verifier, requests) | ✅ working, 20 tests (incl. auth, receipt log paging, TTL policy, open-payers demo mode) |
 | Poseidon compatibility Circom ↔ JS ↔ Soroban (52 vectors, arities 1/2/3/5, edge values) | ✅ passing |
 | Real proof generated off-chain and verified by the contract (test) | ✅ passing |
-| Web app (employer / freelancer / landlord) | ⏳ planned |
-| Privacy Risk Analyzer | ⏳ planned |
+| Web app `web/` (freelancer / verifier / for contracts), Freighter, browser proving | ✅ built, proving tested in Chrome (1.3 s); public demo deploy pending |
+| Privacy Risk Analyzer (exact statement-B anonymity sets, k-safe threshold) | ✅ `scripts/lib/analyzer.mjs`, tested |
 
 ### Measured costs (Soroban test env, `cost_estimate`)
 
@@ -88,7 +88,7 @@ circuits/
   income.circom          main circuit (IncomeProof(3, 12))
   lib/merkle.circom      Poseidon Merkle root gadget
 contracts/nomina/src/
-  lib.rs                 contract: register / add_employer / pay / create_request / submit_proof
+  lib.rs                 contract: register / add_employer / pay / create_request / submit_proof / extend_ttl
   merkle.rs              incremental Poseidon Merkle tree (depth 12, root history 30)
   receipts.rs            on-chain receipt log in pages of 32, read 32 per call (~7.6 KB XDR)
   groth16.rs             BN254 Groth16 verifier on Soroban host functions
@@ -105,6 +105,32 @@ scripts/
   lib/                   poseidon, tree (contract mirror), encode (snarkjs -> Soroban bytes),
                          witness (input builder, receipt picker), artifacts (manifest checks)
 artifacts/               pinned wasm, zkey, VK, manifest.json
+web/                     static web app (src/lib: config, stellar, wallet, zk, demo; src/views)
+```
+
+## Web app
+
+`web/` is a static site (Vite, no framework, no backend) published to GitHub Pages by
+`.github/workflows/pages.yml`. It talks only to Stellar's public RPC, friendbot and the user's
+Freighter wallet, and imports the same `scripts/lib` modules the tests cover.
+
+- **Freelancer** — create the secret in the browser, register `K`, run a demo payroll (three bot
+  payers pay you in three consecutive 60-second "months", plus a crowd of other demo freelancers).
+- **Prove** (`#/prove/<id>`) — see the request, the receipts that would be used, the **Privacy Risk
+  Analyzer** (how many wallets on-chain could satisfy exactly this statement, and the highest threshold
+  that keeps you among ≥ 5), then prove in the browser and submit through a **one-time relayer
+  account**, so the freelancer's wallet never appears in the verification transaction.
+- **Verifier** — open a request with Freighter or an in-browser demo account, share the link, watch
+  it turn `Verified`.
+- **For contracts** — a Verified request is plain contract state another Soroban contract can read.
+
+The public demo instance is deployed with `open_payers = true` (payers self-register, native testnet
+XLM as demo currency) by `npm run demo:deploy`; production deployments use `open_payers = false`
+(admin approves payers), as in `testnet:e2e`.
+
+```bash
+npm run web:dev       # local dev server (needs web/public/deployment.json from demo:deploy)
+npm run web:build     # -> web/dist
 ```
 
 ## Pinned circuit artifacts
@@ -124,7 +150,7 @@ Linux, macOS or WSL2. Requires Node 20+, Rust (stable), and for deployment the
 
 ```bash
 npm ci
-npm test                   # artifact hashes, 15 circuit cases, client pipeline, 19 contract tests
+npm test                   # artifact hashes, circuit cases, client pipeline, analyzer, 20 contract tests
 npm run build:contract     # stellar contract build -> target/wasm32v1-none/release/nomina.wasm
 npm run testnet:e2e        # full scenario on testnet (~4 min), tx hashes -> evidence/
 ```

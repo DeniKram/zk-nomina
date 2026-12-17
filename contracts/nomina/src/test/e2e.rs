@@ -40,7 +40,7 @@ fn setup() -> Setup {
     let period_secs = sc["period_secs"].as_u64().unwrap();
     let id = env.register(
         Nomina,
-        (admin.clone(), sac.address(), period_secs, load_vk(&env)),
+        (admin.clone(), sac.address(), period_secs, load_vk(&env), false),
     );
     let client = NominaClient::new(&env, &id);
 

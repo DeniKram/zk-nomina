@@ -42,12 +42,15 @@ pub struct Nomina;
 #[contractimpl]
 impl Nomina {
     /// `period_secs`: length of one "period" (30 days in production; short for demos).
+    /// `open_payers`: DEMO deployments only — any address may register itself
+    /// as a payer. Production deployments use `false` (admin approves payers).
     pub fn __constructor(
         env: Env,
         admin: Address,
         token: Address,
         period_secs: u64,
         vk: VerifyingKey,
+        open_payers: bool,
     ) -> Result<(), Error> {
         if vk.ic.len() != N_PUBLIC + 1 {
             return Err(Error::InvalidVerifyingKey);
@@ -59,6 +62,7 @@ impl Nomina {
         set_inst(&env, &DataKey::Token, &token);
         set_inst(&env, &DataKey::PeriodSecs, &period_secs);
         set_inst(&env, &DataKey::Vk, &vk);
+        set_inst(&env, &DataKey::OpenPayers, &open_payers);
         set_inst(&env, &DataKey::NextPaymentId, &1u32);
         set_inst(&env, &DataKey::NextEmployerId, &1u32);
         set_inst(&env, &DataKey::NextVerifierId, &1u32);
@@ -70,9 +74,15 @@ impl Nomina {
     // ------------------------------------------------------------------ payers
 
     /// Admin approves a payer (payroll platform / employer). Returns its id.
+    /// In an `open_payers` demo deployment the payer registers itself instead.
     pub fn add_employer(env: Env, employer: Address) -> Result<u32, Error> {
-        let admin: Address = get_inst(&env, &DataKey::Admin);
-        admin.require_auth();
+        let open: bool = get_inst(&env, &DataKey::OpenPayers);
+        if open {
+            employer.require_auth();
+        } else {
+            let admin: Address = get_inst(&env, &DataKey::Admin);
+            admin.require_auth();
+        }
         let key = DataKey::Employer(employer);
         if has_p(&env, &key) {
             return Err(Error::EmployerExists);
@@ -317,6 +327,19 @@ impl Nomina {
     pub fn receipts(env: Env, from: u32, count: u32) -> Vec<Receipt> {
         let total: u32 = get_inst(&env, &DataKey::NextIndex);
         receipts::range(&env, total, from, count)
+    }
+
+    /// The key K registered by `recipient`, if any.
+    pub fn recipient_key(env: Env, recipient: Address) -> Option<U256> {
+        get_p(&env, &DataKey::RecipientKey(recipient))
+    }
+
+    pub fn open_payers(env: Env) -> bool {
+        get_inst(&env, &DataKey::OpenPayers)
+    }
+
+    pub fn period_secs(env: Env) -> u64 {
+        get_inst(&env, &DataKey::PeriodSecs)
     }
 
     pub fn employer_id(env: Env, employer: Address) -> Option<u32> {

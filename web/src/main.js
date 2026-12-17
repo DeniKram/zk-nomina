@@ -1,0 +1,63 @@
+import "./styles.css";
+import { h, link } from "./ui.js";
+import { loadConfig, contractUrl } from "./lib/config.js";
+import { restore, onWallet } from "./lib/wallet.js";
+import { homeView } from "./views/home.js";
+import { freelancerView } from "./views/freelancer.js";
+import { verifierView } from "./views/verifier.js";
+import { proveView } from "./views/prove.js";
+import { contractsView } from "./views/contracts.js";
+
+const app = document.getElementById("app");
+const content = h("main", { class: "wrap" });
+
+function route() {
+  const hash = location.hash || "#/";
+  const m = hash.match(/^#\/prove\/(\d+)/);
+  const rerender = () => route();
+  let view;
+  if (m) view = proveView(m[1], rerender);
+  else if (hash.startsWith("#/freelancer")) view = freelancerView(rerender);
+  else if (hash.startsWith("#/verifier")) view = verifierView(rerender);
+  else if (hash.startsWith("#/contracts")) view = contractsView();
+  else view = homeView();
+  content.replaceChildren(view);
+  document.querySelectorAll("nav.tabs a").forEach((a) => {
+    const key = a.getAttribute("href");
+    a.classList.toggle("active", key === "#/" ? hash === "#/" || hash === "" : hash.startsWith(key) || (key === "#/freelancer" && !!m));
+  });
+  window.scrollTo(0, 0);
+}
+
+async function start() {
+  let cfg;
+  try {
+    cfg = await loadConfig();
+  } catch (e) {
+    app.replaceChildren(h("main", { class: "wrap" }, h("div", { class: "card" }, h("h2", {}, "Not deployed yet"), h("p", {}, e.message))));
+    return;
+  }
+  app.replaceChildren(
+    h("header", { class: "top" },
+      h("div", { class: "wrap" },
+        h("a", { class: "brand", href: "#/" }, h("span", { class: "bars" }, h("i", { style: "width:22px" }), h("i", { style: "width:14px" })), "zk-Nómina"),
+        h("nav", { class: "tabs" },
+          h("a", { href: "#/" }, "Overview"),
+          h("a", { href: "#/freelancer" }, "Freelancer"),
+          h("a", { href: "#/verifier" }, "Verifier"),
+          h("a", { href: "#/contracts" }, "For contracts")),
+        h("span", { class: "net" }, "testnet"))),
+    content,
+    h("footer", {}, h("div", { class: "wrap row" },
+      h("span", {}, "zk-Nómina · Stellar Hacks: Full Orbit · testnet demo, not audited"),
+      h("span", { class: "spacer" }),
+      link("https://github.com/DeniKram/zk-nomina", "GitHub"),
+      link(contractUrl(cfg.contractId), "Contract"))),
+  );
+  window.addEventListener("hashchange", route);
+  onWallet(() => {});
+  route();
+  restore().then((w) => w && route());
+}
+
+start();

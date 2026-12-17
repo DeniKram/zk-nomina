@@ -35,7 +35,7 @@ fn each_call_requires_the_right_signer() {
 
     let admin = Address::generate(&env);
     let sac = env.register_stellar_asset_contract_v2(admin.clone());
-    let id = env.register(Nomina, (admin.clone(), sac.address(), 60u64, load_vk(&env)));
+    let id = env.register(Nomina, (admin.clone(), sac.address(), 60u64, load_vk(&env), false));
     let c = NominaClient::new(&env, &id);
 
     let employer = Address::generate(&env);
@@ -81,7 +81,7 @@ fn submit_proof_requires_no_signature() {
     let sac = env.register_stellar_asset_contract_v2(admin.clone());
     let id = env.register(
         Nomina,
-        (admin, sac.address(), sc["period_secs"].as_u64().unwrap(), load_vk(&env)),
+        (admin, sac.address(), sc["period_secs"].as_u64().unwrap(), load_vk(&env), false),
     );
     let c = NominaClient::new(&env, &id);
     let mut employers = std::vec::Vec::new();
@@ -130,7 +130,7 @@ fn same_key_cannot_be_registered_by_two_wallets() {
     env.mock_all_auths();
     let admin = Address::generate(&env);
     let sac = env.register_stellar_asset_contract_v2(admin.clone());
-    let id = env.register(Nomina, (admin, sac.address(), 60u64, load_vk(&env)));
+    let id = env.register(Nomina, (admin, sac.address(), 60u64, load_vk(&env), false));
     let c = NominaClient::new(&env, &id);
 
     let k = U256::from_u32(&env, 12345);
@@ -139,4 +139,33 @@ fn same_key_cannot_be_registered_by_two_wallets() {
         c.try_register(&Address::generate(&env), &k),
         Err(Ok(Error::KeyInUse))
     );
+}
+
+#[test]
+fn open_payers_demo_mode_lets_payer_self_register() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let admin = Address::generate(&env);
+    let sac = env.register_stellar_asset_contract_v2(admin.clone());
+
+    // closed (production): admin signs
+    let closed = NominaClient::new(&env, &env.register(Nomina, (admin.clone(), sac.address(), 60u64, load_vk(&env), false)));
+    let e1 = Address::generate(&env);
+    closed.add_employer(&e1);
+    assert_eq!(last_auths(&env), [(admin.clone(), sym(&env, "add_employer"))]);
+    assert!(!closed.open_payers());
+
+    // open (demo): the payer itself signs, admin is not involved
+    let open = NominaClient::new(&env, &env.register(Nomina, (admin.clone(), sac.address(), 60u64, load_vk(&env), true)));
+    let e2 = Address::generate(&env);
+    assert_eq!(open.add_employer(&e2), 1);
+    assert_eq!(last_auths(&env), [(e2.clone(), sym(&env, "add_employer"))]);
+    assert!(open.open_payers());
+
+    // recipient_key view
+    let r = Address::generate(&env);
+    assert_eq!(open.recipient_key(&r), None);
+    open.register(&r, &U256::from_u32(&env, 99));
+    assert_eq!(open.recipient_key(&r), Some(U256::from_u32(&env, 99)));
+    assert_eq!(open.period_secs(), 60);
 }

@@ -6,3 +6,5 @@ test_snapshots/
 .env
 .stellar/
 .testnet/
+/web/public/artifacts/
+/web/dist/

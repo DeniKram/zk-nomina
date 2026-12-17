@@ -13,6 +13,7 @@ pub enum DataKey {
     Admin,
     Token,
     PeriodSecs,
+    OpenPayers,
     Vk,
     NextPaymentId,
     NextEmployerId,
