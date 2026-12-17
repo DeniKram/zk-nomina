@@ -39,7 +39,8 @@ CONTRACT_ID=$(stellar contract deploy \
   --admin "$ADMIN" \
   --token "$TOKEN" \
   --period_secs "$PERIOD_SECS" \
-  --vk-file-path "$VK_FILE")
+  --vk-file-path "$VK_FILE" \
+  --open_payers "${OPEN_PAYERS:-false}")
 
 mkdir -p deployments
 cat > deployments/testnet.json <<EOF

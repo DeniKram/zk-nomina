@@ -1,0 +1,11 @@
+{
+  "network": "testnet",
+  "networkPassphrase": "Test SDF Network ; September 2015",
+  "rpcUrl": "https://soroban-testnet.stellar.org",
+  "contractId": "NOT_DEPLOYED_YET",
+  "token": { "contractId": "", "symbol": "XLM", "decimals": 7, "note": "native testnet XLM used as demo currency" },
+  "periodSecs": 60,
+  "openPayers": true,
+  "circuit": "income-v2-b",
+  "placeholder": true
+}

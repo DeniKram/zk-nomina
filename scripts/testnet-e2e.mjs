@@ -137,6 +137,7 @@ const deployed = await step("deploy", async () => {
     token: tokenId,
     period_secs: BigInt(PERIOD_SECS),
     vk,
+    open_payers: false, // production-like: admin approves payers
   });
   return { ...d, startLedger };
 });

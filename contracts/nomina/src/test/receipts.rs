@@ -17,7 +17,7 @@ fn setup(env: &Env) -> (NominaClient<'static>, Address, Address) {
     env.cost_estimate().budget().reset_unlimited();
     let admin = Address::generate(env);
     let sac = env.register_stellar_asset_contract_v2(admin.clone());
-    let id = env.register(Nomina, (admin, sac.address(), 60u64, load_vk(env)));
+    let id = env.register(Nomina, (admin, sac.address(), 60u64, load_vk(env), false));
     let c = NominaClient::new(env, &id);
     let employer = Address::generate(env);
     c.add_employer(&employer);
@@ -36,7 +36,7 @@ fn receipts_match_scenario_leaves() {
     let ex = json(EXPECTED);
     let admin = Address::generate(&env);
     let sac = env.register_stellar_asset_contract_v2(admin.clone());
-    let id = env.register(Nomina, (admin, sac.address(), 60u64, load_vk(&env)));
+    let id = env.register(Nomina, (admin, sac.address(), 60u64, load_vk(&env), false));
     let c = NominaClient::new(&env, &id);
     let mut employers = std::vec::Vec::new();
     for _ in 0..3 {

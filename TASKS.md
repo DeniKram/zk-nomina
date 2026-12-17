@@ -19,10 +19,11 @@ Deadline: **2026-12-29 20:00 UTC** (21:00 Barcelona). Only work done during the 
 - ☑ `[gpt]` Testnet e2e run: 17 tx SUCCESS, Verified, #14/#16 rejections (evidence/)
 - ☑ `[claude]` On-chain receipt log + client reads it — PR `claude/onchain-receipts` (stacked on PR #1)
 - ☑ `[claude]` README "Deployments" from evidence
-- ☐ `[denis]` Merge PR #2 into PR #1's branch, then PR #1 into main
-- ☐ `[gpt]` Privacy Risk Analyzer math: candidate set = wallets whose best-3 eligible payments in window sum ≥ X (match exact circuit statement)
-- ☐ `[claude]` Analyzer implementation (reads contract events)
-- ☐ `[claude]` Web app: employer / freelancer (browser proving) / landlord
-- ☐ `[claude]` Dense demo dataset (dozens of recipients) for the analyzer story
+- ☑ `[denis]` Merged PR #2 and PR #1
+- ☑ `[claude]` Analyzer v1 (`scripts/lib/analyzer.mjs` + tests) — ☐ `[gpt]` review the math
+- ☑ `[claude]` Web app `web/` (PR `claude/web-app`): freelancer, prove + analyzer, verifier, for contracts; demo payroll with crowd
+- ☐ `[gpt]` `npm run build:contract && npm run demo:deploy`, commit `web/public/deployment.json`
+- ☐ `[denis]` Settings → Pages → Source: GitHub Actions; install Freighter (testnet) and click through the site
+- ☐ `[claude]` Polish after first real run (UX, errors, copy), video script
 - ☐ `[gpt]` Review every PR before merge
 - ☐ `[denis]` Demo video (2–3 min), DoraHacks submission
