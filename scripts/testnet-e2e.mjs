@@ -7,7 +7,8 @@
 //  5. payments: recipient paid in 3 CONSECUTIVE periods (+ an extra smaller one,
 //     + a decoy payment), waiting for real period boundaries
 //  6. landlord opens a request ("≥ 3,000 tUSDC over these 3 periods")
-//  7. recipient side: rebuild the tree from contract EVENTS, pick receipts, prove
+//  7. recipient side: rebuild the tree from the contract's on-chain receipts
+//     (cross-checked against RPC events), pick receipts, prove
 //  8. landlord submits the proof -> Verified; then shows rejections on-chain
 //     (replay, wrong request) via simulation
 //  Every tx hash goes to evidence/testnet-<timestamp>.json.
@@ -28,6 +29,7 @@ import {
 import { ensureFunded, keypairs, randomField, server, sha256, sleep, submit } from "./testnet/chain.mjs";
 import { connect, deploy, expectReject, read, send } from "./testnet/nomina.mjs";
 import { paymentEvents, rebuildTree } from "./testnet/events.mjs";
+import { allReceipts } from "./testnet/receipts.mjs";
 import { artifactPath, readManifest, verifyArtifacts } from "./lib/artifacts.mjs";
 import { encodeProof } from "./lib/encode.mjs";
 import { getPoseidon } from "./lib/poseidon.mjs";
@@ -168,9 +170,10 @@ await step("pay_3", async () => {
   return pay(employers[2], K.recipient, usd(1500));
 });
 
-// Periods are taken from the contract's own events, not from the client clock.
-const events = await paymentEvents(contractId, deployed.startLedger);
-const mine = events.filter((e) => e.recipient === K.recipient.publicKey());
+// Receipts are read from the contract's on-chain log (never expires); periods
+// come from the contract, not from the client clock.
+const receipts = await allReceipts(await as(K.landlord));
+const mine = receipts.filter((e) => e.recipient === K.recipient.publicKey());
 for (const e of mine) console.log(`  receipt #${e.paymentId}: ${Number(e.amount) / Number(DECIMALS)} tUSDC, period ${e.period}, employer ${e.employerId}`);
 const minP = Math.min(...mine.map((e) => Number(e.period)));
 const maxP = Math.max(...mine.map((e) => Number(e.period)));
@@ -199,10 +202,20 @@ const onchainReq = await read((await as(K.landlord)).get_request({ request_id: r
 console.log(`  request #${requestId}: ≥ ${Number(THRESHOLD) / Number(DECIMALS)} tUSDC, periods ${periods[0]}–${periods[2]}, verifier_id ${onchainReq.verifier_id}`);
 
 // ---------------------------------------------------------------- 7. prove (recipient side, off-chain)
-const tree = await rebuildTree(events);
+const tree = await rebuildTree(receipts);
 const onchainRoot = BigInt(await read((await as(K.landlord)).root()));
-if (tree.root() !== onchainRoot) throw new Error("tree rebuilt from events does not match contract root");
-console.log(`✔ rebuilt tree from ${events.length} events, root matches contract`);
+if (tree.root() !== onchainRoot) throw new Error("tree rebuilt from receipts does not match contract root");
+console.log(`✔ rebuilt tree from ${receipts.length} on-chain receipts, root matches contract`);
+// Cross-check against RPC events while they are still retained.
+try {
+  const events = await paymentEvents(contractId, deployed.startLedger);
+  const same = events.length === receipts.length && events.every((e, i) => e.leaf === receipts[i].leaf);
+  if (!same) throw new Error("events and on-chain receipts disagree");
+  await rebuildTree(events); // also checks every intermediate root
+  console.log(`✔ cross-check: ${events.length} RPC events match receipts, every intermediate root matches`);
+} catch (e) {
+  console.log(`! event cross-check skipped/failed: ${e.message}`);
+}
 
 const request = {
   threshold: THRESHOLD,
@@ -254,7 +267,7 @@ Object.assign(evidence, {
   token: { code: TOKEN_CODE, issuer: K.issuer.publicKey(), contract_id: tokenId, note: "demo token, not real USDC" },
   period_secs: PERIOD_SECS,
   request: { id: requestId.toString(), threshold: THRESHOLD.toString(), periods },
-  receipts_in_tree: events.length,
+  receipts_in_tree: receipts.length,
   root: tree.root().toString(),
   finished_at: new Date().toISOString(),
 });

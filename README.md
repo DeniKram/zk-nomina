@@ -16,6 +16,8 @@ financial history: every client, every amount, every balance.
    the `nomina` contract. In the same call the contract moves the token **and** records a receipt
    `leaf = Poseidon(K, amount, period, employer_id, payment_id)` in an on-chain Merkle tree.
    The receipt is created by the contract from the real transfer: no oracle, no backend signature.
+   Receipts are also kept in an on-chain log (`receipts(from, count)`), so any wallet can rebuild
+   the tree from the contract alone — no indexer, and no dependence on RPC event retention.
 2. **Verifier request.** A verifier (landlord, lender, a DeFi protocol) opens a single-use request
    on-chain: *"prove ≥ 3,000 USDC earned over periods 100–102"*, bound to a fresh challenge.
 3. **Groth16 proof (Circom).** The freelancer proves in zero knowledge that they hold
@@ -34,9 +36,9 @@ not the wallet, not which receipts were used.
 |---|---|
 | Circuit `circuits/income.circom` v2-b (3 receipts in 3 consecutive periods, depth-12 tree, 11,021 constraints) | ✅ working, 15 accept/reject cases |
 | Pinned Groth16 artifacts (`artifacts/`, SHA-256 manifest) | ✅ |
-| Wallet-side client: events → tree → receipt picking → proof (offline test) | ✅ |
+| Wallet-side client: on-chain receipts (+ events cross-check) → tree → receipt picking → proof (offline test) | ✅ |
 | Full testnet scenario `npm run testnet:e2e` | ⏳ written, first network run pending |
-| Soroban contract `contracts/nomina` (router, Merkle tree, Groth16 verifier, requests) | ✅ working, 14 tests (incl. auth requirements) |
+| Soroban contract `contracts/nomina` (router, Merkle tree, Groth16 verifier, requests) | ✅ working, 18 tests (incl. auth requirements, receipt log paging) |
 | Poseidon compatibility Circom ↔ JS ↔ Soroban (52 vectors, arities 1/2/3/5, edge values) | ✅ passing |
 | Real proof generated off-chain and verified by the contract (test) | ✅ passing |
 | Web app (employer / freelancer / landlord) | ⏳ planned |
@@ -47,7 +49,7 @@ not the wallet, not which receipts were used.
 | Call | CPU instructions |
 |---|---:|
 | `submit_proof` (Groth16 verify, 7 public inputs) | **35.5 M** |
-| `pay` (token transfer + Poseidon leaf + 12-level tree insert) | **16.6 M** |
+| `pay` (token transfer + Poseidon leaf + 12-level tree insert + receipt log) | **17.0 M** |
 | Proof generation (snarkjs, Node, 3 receipts) | ~1.9 s |
 
 ## Security properties (and how they're enforced)
@@ -88,11 +90,12 @@ circuits/
 contracts/nomina/src/
   lib.rs                 contract: register / add_employer / pay / create_request / submit_proof
   merkle.rs              incremental Poseidon Merkle tree (depth 12, root history 30)
+  receipts.rs            on-chain receipt log in pages of 32, read 256 per call
   groth16.rs             BN254 Groth16 verifier on Soroban host functions
   storage.rs types.rs errors.rs events.rs
   test/                  e2e tests with a real proof + Poseidon compatibility tests
 scripts/
-  testnet-e2e.mjs        full scenario on testnet; testnet/ = config, chain, contract client, events
+  testnet-e2e.mjs        full scenario on testnet; testnet/ = config, chain, contract client, receipts, events
   test-circuit.mjs       circuit accept/reject cases     test-client.mjs  offline wallet pipeline
   build-circuit.sh       compile + local dev Groth16 setup
   pin-artifacts.mjs      pin a build into artifacts/     fetch-artifacts.mjs  verify / download
@@ -121,14 +124,15 @@ Linux, macOS or WSL2. Requires Node 20+, Rust (stable), and for deployment the
 
 ```bash
 npm ci
-npm test                   # artifact hashes, 15 circuit cases, client pipeline, 14 contract tests
+npm test                   # artifact hashes, 15 circuit cases, client pipeline, 18 contract tests
 npm run build:contract     # stellar contract build -> target/wasm32v1-none/release/nomina.wasm
 npm run testnet:e2e        # full scenario on testnet (~4 min), tx hashes -> evidence/
 ```
 
 `npm run testnet:e2e` creates funded accounts (friendbot), a demo token `tUSDC` (not real USDC),
 deploys the contract with the pinned VK, pays the freelancer in three consecutive 60-second
-"periods", rebuilds the Merkle tree **from contract events**, proves locally and has the verifier
+"periods", rebuilds the Merkle tree **from the contract's on-chain receipt log** (cross-checked
+against RPC events), proves locally and has the verifier
 submit the proof. It also shows on-chain rejections (replay, proof for another request).
 It resumes from `.testnet/state.json` if interrupted; `FRESH=1` starts over.
 

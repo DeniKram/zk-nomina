@@ -15,6 +15,7 @@ mod errors;
 mod events;
 mod groth16;
 mod merkle;
+mod receipts;
 mod storage;
 mod types;
 
@@ -27,7 +28,7 @@ use soroban_sdk::{
 };
 
 pub use errors::Error;
-pub use types::{Proof, Request, RequestStatus, VerifyingKey};
+pub use types::{Proof, Receipt, Request, RequestStatus, VerifyingKey};
 
 use events::{IncomeVerified, PaymentRecorded, RequestCreated};
 use storage::{bump_instance, get_inst, get_p, has_p, next_u32, next_u64, set_inst, set_p, DataKey};
@@ -136,6 +137,18 @@ impl Nomina {
             U256::from_u32(&env, payment_id),
         ]);
         let index = merkle::insert(&env, leaf.clone())?;
+        receipts::append(
+            &env,
+            index,
+            Receipt {
+                recipient: recipient.clone(),
+                employer_id,
+                amount,
+                period,
+                payment_id,
+                leaf: leaf.clone(),
+            },
+        );
 
         PaymentRecorded {
             recipient,
@@ -288,6 +301,13 @@ impl Nomina {
         let secs: u64 = get_inst(&env, &DataKey::PeriodSecs);
         let p = env.ledger().timestamp() / secs;
         u32::try_from(p).map_err(|_| Error::PeriodOverflow)
+    }
+
+    /// Stored receipts [from, from + count), at most 256 per call. Lets any
+    /// client rebuild the Merkle tree without relying on event retention.
+    pub fn receipts(env: Env, from: u32, count: u32) -> Vec<Receipt> {
+        let total: u32 = get_inst(&env, &DataKey::NextIndex);
+        receipts::range(&env, total, from, count)
     }
 
     pub fn employer_id(env: Env, employer: Address) -> Option<u32> {

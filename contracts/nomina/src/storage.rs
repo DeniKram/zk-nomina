@@ -31,6 +31,8 @@ pub enum DataKey {
     VerifierId(Address),
     Request(u64),
     ChallengeUsed(U256),
+    /// Receipts stored in pages of receipts::PAGE_SIZE (index / PAGE_SIZE).
+    ReceiptPage(u32),
 }
 
 pub fn bump_instance(env: &Env) {

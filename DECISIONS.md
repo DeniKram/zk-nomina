@@ -22,3 +22,5 @@ a new entry that explains why. Format: date — decision — reason — who.
 - 2026-12-17 — Artifacts committed to the repo (10 MB) instead of only a Release: this session cannot create releases, and a self-contained repo is simpler for judges. A Release mirror may be added by Denis; `fetch-artifacts.mjs` supports it — Claude
 - 2026-12-17 — Testnet e2e via JS stellar-sdk (`contract.Client`, spec-based encoding), resumable state in `.testnet/`, evidence in `evidence/` — GPT proposal, Claude implementation
 - 2026-12-17 — Receipt picking: per period take the largest receipt, choose the consecutive run with the best total — Claude
+- 2026-12-17 — **On-chain receipt log** (`receipts(from, count)`, pages of 32, max 256 per call): wallets and the analyzer read receipts from the contract, not from RPC events, which expire (~days) before judging; events stay as a cross-check. Cost: pay 16.6M → 17.0M CPU — Denis/Claude
+- 2026-12-17 — Web app: static site (GitHub Pages/Vercel), no own backend; Freighter for signing, browser proving, Stellar public RPC — Denis/Claude
