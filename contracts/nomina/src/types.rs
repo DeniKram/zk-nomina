@@ -42,3 +42,17 @@ pub struct Request {
     pub expires_at: u64,
     pub status: RequestStatus,
 }
+
+/// One payroll receipt as stored on-chain (all fields are already public via
+/// the token transfer). Wallets rebuild the Merkle tree from these, so the
+/// app keeps working after RPC event retention expires.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Receipt {
+    pub recipient: Address,
+    pub employer_id: u32,
+    pub amount: i128,
+    pub period: u32,
+    pub payment_id: u32,
+    pub leaf: U256,
+}

@@ -5,15 +5,23 @@
   "description": "Privacy-aware proof of earnings on Stellar (Groth16 + Soroban)",
   "type": "module",
   "scripts": {
-    "build:circuit": "bash scripts/build-circuit.sh",
-    "vectors": "node scripts/poseidon-vectors.mjs",
-    "fixture": "node scripts/gen-fixture.mjs",
+    "test": "npm run artifacts:verify && npm run test:circuit && npm run test:client && npm run test:contract",
+    "test:circuit": "node scripts/test-circuit.mjs",
+    "test:client": "node scripts/test-client.mjs",
     "test:contract": "cargo test -- --nocapture",
-    "test": "npm run vectors && npm run fixture && npm run test:contract",
-    "deploy:testnet": "bash scripts/deploy-testnet.sh"
+    "fixture": "node scripts/gen-fixture.mjs",
+    "vectors": "node scripts/poseidon-vectors.mjs",
+    "artifacts:verify": "node scripts/fetch-artifacts.mjs --verify",
+    "artifacts:fetch": "node scripts/fetch-artifacts.mjs",
+    "artifacts:pin": "node scripts/pin-artifacts.mjs",
+    "build:circuit": "bash scripts/build-circuit.sh",
+    "build:contract": "stellar contract build",
+    "deploy:testnet": "bash scripts/deploy-testnet.sh",
+    "testnet:e2e": "node scripts/testnet-e2e.mjs"
   },
   "license": "MIT",
   "dependencies": {
+    "@stellar/stellar-sdk": "^17.5.0",
     "circom2": "^0.2.23",
     "circomlib": "^2.0.5",
     "circomlibjs": "^0.1.7",

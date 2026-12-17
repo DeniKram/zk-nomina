@@ -1,0 +1,43 @@
+{
+  "circuit": {
+    "version": "income-v2-b",
+    "main": "circuits/income.circom",
+    "template": "IncomeProof(3, 12)",
+    "statement": "3 receipts under one key, in 3 consecutive periods within [periodStart, periodEnd], sum >= threshold, bound to (verifierId, challenge)",
+    "public_inputs": [
+      "root",
+      "threshold",
+      "periodStart",
+      "periodEnd",
+      "verifierId",
+      "challenge",
+      "nullifier"
+    ],
+    "constraints": 11021,
+    "source_sha256": "7ab65fcd4c5c8945afddae1f2c2bfbc38aa5690ec88fda72854bc87a79c9b5d0"
+  },
+  "setup": {
+    "kind": "local development setup (NOT a production ceremony)",
+    "ptau_power": 14
+  },
+  "tools": {
+    "circom2": "0.2.23",
+    "snarkjs": "0.8.1",
+    "circomlib": "2.0.5"
+  },
+  "release": {
+    "tag": "artifacts-income-v2-b",
+    "base_url": "https://github.com/DeniKram/zk-nomina/releases/download/artifacts-income-v2-b",
+    "files": [
+      "income.wasm",
+      "income.zkey"
+    ]
+  },
+  "files": {
+    "income.wasm": "da794cde0a8031d785ca3520ad3d901015369c177f1742f8f42243e5d25fc820",
+    "income.zkey": "ccf8baaf30e5ad02b65624c49f949d0584618783edf922b5a7a25e29f4d8b742",
+    "verification_key.json": "350bb2247c5a4e75d39e3d7268dd046f3545a5c28a12703ad4770bb8ba0e3aff",
+    "vk.soroban.json": "42043cf2472b0d93da41cdfd10db1c165fe4e5630f2db6edbc3236a269324009"
+  },
+  "pinned_at": "2026-12-17T18:13:41.737Z"
+}
