@@ -1,0 +1,7 @@
+/target
+/node_modules
+/build
+test_snapshots/
+*.ptau
+.env
+.stellar/

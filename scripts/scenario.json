@@ -1,0 +1,20 @@
+{
+  "_comment": "Single source of truth for the end-to-end test. Read by scripts/gen-fixture.mjs AND by the Rust test. Amounts in USDC base units (7 decimals).",
+  "depth": 12,
+  "period_secs": 60,
+  "recipient_secret": "918273645546372819283746556473829101",
+  "decoy_secret": "111111111111111111111111111111111111",
+  "payments": [
+    { "who": "recipient", "employer": 1, "amount": "12000000000", "timestamp": 6000 },
+    { "who": "decoy",     "employer": 2, "amount": "50000000000", "timestamp": 6030 },
+    { "who": "recipient", "employer": 2, "amount": "9000000000",  "timestamp": 6060 },
+    { "who": "recipient", "employer": 3, "amount": "15000000000", "timestamp": 6120 }
+  ],
+  "request": {
+    "verifier_id": 1,
+    "threshold": "30000000000",
+    "period_start": 100,
+    "period_end": 102,
+    "challenge": "777000777000777000777"
+  }
+}

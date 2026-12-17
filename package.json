@@ -1,0 +1,22 @@
+{
+  "name": "zk-nomina",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Privacy-aware proof of earnings on Stellar (Groth16 + Soroban)",
+  "type": "module",
+  "scripts": {
+    "build:circuit": "bash scripts/build-circuit.sh",
+    "vectors": "node scripts/poseidon-vectors.mjs",
+    "fixture": "node scripts/gen-fixture.mjs",
+    "test:contract": "cargo test -- --nocapture",
+    "test": "npm run vectors && npm run fixture && npm run test:contract",
+    "deploy:testnet": "bash scripts/deploy-testnet.sh"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "circom2": "^0.2.23",
+    "circomlib": "^2.0.5",
+    "circomlibjs": "^0.1.7",
+    "snarkjs": "^0.8.1"
+  }
+}

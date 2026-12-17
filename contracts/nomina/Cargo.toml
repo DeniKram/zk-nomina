@@ -1,0 +1,18 @@
+[package]
+name = "nomina"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "zk-Nómina: payroll router that records Poseidon receipts in a Merkle tree and verifies Groth16 proofs of earnings"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+soroban-poseidon = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+serde_json = "1"
