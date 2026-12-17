@@ -1,10 +1,11 @@
 // Demo payroll: in-browser payer bots (self-registered, open_payers demo mode)
 // pay the user in 3 CONSECUTIVE periods, plus a "crowd" of other demo
 // freelancers paid in the same periods so the anonymity set is meaningful.
-import { call, currentPeriod, demoKey, fund, keypairSigner, read, waitForPeriod } from "./stellar.js";
+import { call, demoKey, fund, keypairSigner, read, waitForPeriod } from "./stellar.js";
 import { config } from "./config.js";
 import { getPoseidon } from "../../../scripts/lib/poseidon.mjs";
-import { keyOf } from "../../../scripts/lib/witness.mjs";
+import { keyOf, pickReceipts } from "../../../scripts/lib/witness.mjs";
+import { loadReceipts } from "./zk.js";
 import { toBase, sleep } from "./format.js";
 
 /** Make sure a bot account exists and is a registered payer. */
@@ -57,28 +58,54 @@ export async function runPayroll(me, log, { plan = [1200, 900, 1500], extra = 30
     return [0, 1, 2].map(() => base + rand(-3, 3) * 50);
   });
 
-  await earlyInPeriod(25, log);
-  const p0 = await currentPeriod();
-  for (let m = 0; m < 3; m++) {
-    const target = p0 + m;
-    if (m > 0) {
-      await waitForPeriod(target, (left) => log.add(`Waiting for month ${m + 1} (period ${target}) … ~${left}s`));
-    }
-    log.add(`Month ${m + 1} (period ${target}): paying you ${plan[m].toLocaleString()} XLM + ${crowd} other freelancers…`);
-    const jobs = [call(keypairSigner(payers[m]), "pay", { employer: payers[m].publicKey(), recipient: me, amount: toBase(plan[m]) })];
+  // Build a run of 3 CONSECUTIVE periods using the periods the contract actually
+  // recorded (a tx can land a period later than planned under load).
+  const run = []; // my receipts in the current consecutive run
+  const payMe = async (m) => {
+    const payer = payers[m];
+    const jobs = [call(keypairSigner(payer), "pay", { employer: payer.publicKey(), recipient: me, amount: toBase(plan[m]) })];
     people.forEach((kp, i) => {
-      const payer = people[(i + 1) % people.length]; // neighbour pays: one tx per source account
-      jobs.push(call(keypairSigner(payer), "pay", { employer: payer.publicKey(), recipient: kp.publicKey(), amount: toBase(crowdPlan[i][m]) }));
+      const from = people[(i + 1) % people.length]; // neighbour pays: one tx per source account
+      jobs.push(call(keypairSigner(from), "pay", { employer: from.publicKey(), recipient: kp.publicKey(), amount: toBase(crowdPlan[i][m]) }));
     });
     const results = await Promise.allSettled(jobs);
-    const failed = results.filter((r) => r.status === "rejected");
-    const mine = results[0];
-    if (mine.status === "rejected") throw new Error(`your payment failed: ${mine.reason?.message ?? mine.reason}`);
-    log.add(`Month ${m + 1} paid (tx ${mine.value.hash.slice(0, 10)}…)${failed.length ? `, ${failed.length} crowd payments failed` : ""}`, "done");
-    if (m === 1 && extra) {
+    if (results[0].status === "rejected") throw new Error(`your payment failed: ${results[0].reason?.message ?? results[0].reason}`);
+    const failed = results.slice(1).filter((r) => r.status === "rejected").length;
+    const index = Number(results[0].value.value);
+    const [rec] = await read("receipts", { from: index, count: 1 });
+    return { hash: results[0].value.hash, period: Number(rec.period), failed };
+  };
+
+  for (let attempt = 1; run.length < 3; attempt++) {
+    if (attempt > 6) throw new Error("could not record 3 consecutive months (network too slow?) — please run again");
+    const m = run.length;
+    if (m > 0) {
+      const target = run[m - 1].period + 1;
+      await waitForPeriod(target, (left) => log.add(`Waiting for month ${m + 1} (period ${target}) … ~${left}s`));
+    }
+    await earlyInPeriod(20, log);
+    log.add(`Month ${m + 1}: paying you ${plan[m].toLocaleString()} XLM + ${crowd} other freelancers…`);
+    const got = await payMe(m);
+    const expected = m > 0 ? run[m - 1].period + 1 : got.period;
+    if (got.period !== expected) {
+      log.add(`Recorded in period ${got.period} instead of ${expected} — restarting the 3-month run from here`, "err");
+      run.length = 0;
+    }
+    run.push(got);
+    log.add(`Month ${run.length} recorded in period ${got.period} (tx ${got.hash.slice(0, 10)}…)${got.failed ? `, ${got.failed} crowd payments failed` : ""}`, "done");
+    if (run.length === 2 && extra) {
       await call(keypairSigner(payers[2]), "pay", { employer: payers[2].publicKey(), recipient: me, amount: toBase(extra) });
       log.add(`Extra smaller payment in month 2: ${extra} XLM (the prover will pick the larger one)`);
     }
   }
-  log.add("Payroll complete: 3 consecutive months recorded on-chain.", "done");
+
+  // Only report success if the prover's own selection finds the run on-chain.
+  const mine = (await loadReceipts()).filter((r) => r.recipient === me);
+  const window = { periodStart: run[0].period, periodEnd: run[2].period };
+  const picked = pickReceipts(mine, window);
+  if (!picked || picked.receipts.map((r) => Number(r.period)).join() !== run.map((r) => r.period).join()) {
+    throw new Error("payroll recorded, but no provable 3-month run was found — please run again");
+  }
+  log.add(`Payroll complete: periods ${window.periodStart}–${window.periodEnd} verified on-chain as a provable 3-month run.`, "done");
+  return window;
 }

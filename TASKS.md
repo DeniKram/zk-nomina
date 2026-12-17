@@ -22,7 +22,8 @@ Deadline: **2026-12-29 20:00 UTC** (21:00 Barcelona). Only work done during the 
 - ☑ `[denis]` Merged PR #2 and PR #1
 - ☑ `[claude]` Analyzer v1 (`scripts/lib/analyzer.mjs` + tests) — ☐ `[gpt]` review the math
 - ☑ `[claude]` Web app `web/` (PR `claude/web-app`): freelancer, prove + analyzer, verifier, for contracts; demo payroll with crowd
-- ☐ `[gpt]` `npm run build:contract && npm run demo:deploy`, commit `web/public/deployment.json`
+- ☑ `[gpt]` demo deployed (`CAUZTSJK…`), fresh e2e evidence
+- ☑ `[claude]` Review fixes: analyzer safeThreshold, demo timing, prove root/expiry/Verified; demo account — PR `claude/demo-fixes`
 - ☐ `[denis]` Settings → Pages → Source: GitHub Actions; install Freighter (testnet) and click through the site
 - ☐ `[claude]` Polish after first real run (UX, errors, copy), video script
 - ☐ `[gpt]` Review every PR before merge

@@ -62,7 +62,10 @@ export function analyze(receipts, me, request, { k = 5 } = {}) {
     anonymitySet: set,
     risk: riskLevel(set),
     k,
-    safeThreshold: kThreshold !== null && mine !== null && mine >= kThreshold ? kThreshold : null,
+    // Highest threshold the prover can still satisfy while >= k wallets satisfy it:
+    // min(myTotal, k-th largest total). If mine < kThreshold, proving ">= mine" is
+    // satisfied by at least k wallets (all k of them exceed mine) plus me.
+    safeThreshold: kThreshold !== null && mine !== null ? (mine < kThreshold ? mine : kThreshold) : null,
   };
 }
 

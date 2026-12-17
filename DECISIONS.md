@@ -32,3 +32,7 @@ a new entry that explains why. Format: date — decision — reason — who.
 - 2026-12-17 — Proof submission through a one-time in-browser relayer account (friendbot-funded): the freelancer's wallet never appears in the verification tx — Claude
 - 2026-12-17 — Privacy Risk Analyzer v1: anonymity set = wallets whose best 3-consecutive-period total in the window ≥ threshold (exact circuit statement); suggests the highest threshold keeping k ≥ 5 — Claude (GPT to review the math)
 - 2026-12-17 — Web app: Vite + plain DOM (no framework), shares scripts/lib with the tests; GitHub Pages via Actions — Claude
+- 2026-12-17 — Analyzer safeThreshold = min(myTotal, k-th largest total) (GPT found the bug; brute-force property test, 500 random sets) — GPT/Claude
+- 2026-12-17 — Demo payroll builds the 3-month run from the periods the contract actually recorded and reports success only if pickReceipts finds the run — GPT review
+- 2026-12-17 — Prove flow: expiry check before proving, is_known_root right before submit (rebuild + re-prove once), explicit Verified check — GPT review
+- 2026-12-17 — Freelancer can use an in-browser demo account (no Freighter needed for judges) — Claude

@@ -2,7 +2,7 @@
 // open a verifier's request.
 import { h, link, activityLog, busy, pill, download } from "../ui.js";
 import { config, accountUrl } from "../lib/config.js";
-import { connect, wallet, disconnect } from "../lib/wallet.js";
+import { connect, connectDemo, wallet, disconnect } from "../lib/wallet.js";
 import { call, fund, read, xlmBalance } from "../lib/stellar.js";
 import { backupBlob, importSecret, keyFor, loadReceipts, loadSecret, newSecret } from "../lib/zk.js";
 import { runPayroll } from "../lib/demo.js";
@@ -29,11 +29,17 @@ export function connectCard(rerender, why) {
   const log = activityLog();
   const btn = h("button", {}, "Connect Freighter");
   btn.onclick = () => busy(btn, log, async () => { await connect(); rerender(); });
+  const demo = h("button", { class: "ghost" }, "Use a demo account (no wallet)");
+  demo.onclick = () => busy(demo, log, async () => {
+    log.add("Creating an in-browser testnet account (friendbot)…");
+    await connectDemo();
+    rerender();
+  });
   return h("div", { class: "card" },
     h("h2", {}, "Connect your wallet"),
     h("p", { class: "muted" }, why),
-    h("p", { class: "small muted" }, "Use ", link("https://www.freighter.app/", "Freighter"), " set to Testnet. No real funds are involved."),
-    btn, log.el);
+    h("p", { class: "small muted" }, "Use ", link("https://www.freighter.app/", "Freighter"), " set to Testnet — or try instantly with a demo account kept in this browser. No real funds are involved."),
+    h("div", { class: "row" }, btn, demo), log.el);
 }
 
 function walletCard(w, rerender) {
@@ -49,7 +55,7 @@ function walletCard(w, rerender) {
   const off = h("button", { class: "ghost small", onclick: () => { disconnect(); rerender(); } }, "Disconnect");
   return h("div", { class: "card" },
     h("div", { class: "row" },
-      h("div", {}, h("div", { class: "eyebrow" }, "Wallet"), link(accountUrl(w.publicKey), short(w.publicKey, 6), { class: "mono" })),
+      h("div", {}, h("div", { class: "eyebrow" }, w.demo ? "Demo account (in this browser)" : "Wallet"), link(accountUrl(w.publicKey), short(w.publicKey, 6), { class: "mono" })),
       h("div", {}, h("div", { class: "eyebrow" }, "Balance"), bal),
       h("div", { class: "spacer" }), fundBtn, off),
     log.el);
@@ -84,7 +90,7 @@ async function renderKey(box, w, onReady) {
   btn.onclick = () => busy(btn, log, async () => {
     const s = secret ?? newSecret(w.publicKey);
     const K = await keyFor(s);
-    log.add("Secret created in this browser. Registering K = Poseidon(secret) — approve in Freighter…");
+    log.add(`Secret created in this browser. Registering K = Poseidon(secret)${w.demo ? "" : " — approve in Freighter"}…`);
     const r = await call(w, "register", { recipient: w.publicKey, key: K });
     log.add(`Registered (tx ${r.hash.slice(0, 10)}…)`, "done");
     await renderKey(box, w, onReady);
