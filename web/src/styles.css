@@ -118,3 +118,10 @@ pre.code { background: var(--ink); color: #eae4d8; padding: 16px 18px; border-ra
 .dots i.gone { background: var(--bad); opacity: 0.75; transform: scale(0.8); }
 .dots i.off { background: var(--rule); opacity: 0.6; transform: scale(0.6); }
 .dots i.me { outline: 3px solid var(--ok); outline-offset: 2px; }
+.scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.scroll table.slip td, .scroll table.slip th { white-space: nowrap; }
+@media (max-width: 520px) {
+  .wrap { padding: 0 16px; }
+  .card { padding: 18px 16px; }
+  .dots { gap: 5px; }
+}

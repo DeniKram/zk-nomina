@@ -12,8 +12,17 @@ import { simulatorView } from "./views/simulator.js";
 const app = document.getElementById("app");
 const content = h("main", { class: "wrap" });
 
+// Wallet restoration hits Stellar RPC / Friendbot, so it only runs once a
+// wallet-dependent page is opened (never on the instant demo or overview).
+let restored = false;
+const needsWallet = (hash) => /^#\/(freelancer|verifier|prove)/.test(hash);
+
 function route() {
   const hash = location.hash || "#/";
+  if (!restored && needsWallet(hash)) {
+    restored = true;
+    restore().then((w) => w && route());
+  }
   const m = hash.match(/^#\/prove\/(\d+)/);
   const rerender = () => route();
   let view;
@@ -60,7 +69,6 @@ async function start() {
   window.addEventListener("hashchange", route);
   onWallet(() => {});
   route();
-  restore().then((w) => w && route());
 }
 
 start();

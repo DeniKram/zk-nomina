@@ -206,6 +206,18 @@ const demo = generateDemoData();
   throwsR(() => simulate(demo, "same", ["maybe"]), "unknown choice");
   throwsR(() => simulate(demo, "colluding", ["proceed", "proceed", "proceed", "lower"]), "lower without a safe threshold");
   eq(linked("independent", { verifier: "Landlord" }, [{ verifier: "Landlord" }]), []);
+  // scoped groups by app, not by verifier: two verifiers on one platform are linked
+  eq(linked("scoped", { verifier: "B", app: "x" }, [{ verifier: "A", app: "x" }, { verifier: "B", app: "y" }]).map((d) => d.verifier), ["A"]);
+
+  // a wallet that cannot prove Q1 must not record a successful proof
+  const weak = demo.wallets.find((w) => { const v = scoresFor(demo.receipts, demo.statements[0]).get(w); return v !== null && v < demo.statements[0].threshold; });
+  ok(!!weak, "found a wallet below Q1");
+  const w0 = simulate(demo, "colluding", [], { me: weak }).rows[0].assessment;
+  eq(w0.state, STATES.CANNOT_PROVE);
+  throwsR(() => simulate(demo, "colluding", ["proceed"], { me: weak }), "proceed on cannot-prove rejected");
+  const wl = simulate(demo, "colluding", ["lower"], { me: weak }).rows[0];
+  ok(wl.proven.threshold <= w0.myScore && wl.after.has(weak), "lower threshold is provable by that wallet");
+  eq(simulate(demo, "colluding", ["cancel"], { me: weak }).rows[0].proven, null);
 }
 
 // ------------------------------------------------------------- PR #6 second review

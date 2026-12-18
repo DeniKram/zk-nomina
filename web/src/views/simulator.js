@@ -33,6 +33,7 @@ function page(render) {
 
   return [
     h("div", { class: "eyebrow" }, "Interactive demo · synthetic data · no wallet, no blockchain"),
+    h("p", { class: "notice" }, "Synthetic payroll of 72 wallets, generated in your browser. No real people, no network requests."),
     h("h2", {}, "Zero knowledge is not anonymity"),
     h("p", { class: "muted", style: "max-width:720px" },
       "Maria proves her quarterly income four times: Q1–Q3 to her landlord, Q4 to a lender. Each proof hides her salary, payers and wallet. ",
@@ -49,7 +50,7 @@ function page(render) {
     h("p", { class: "small muted" },
       "Numbers are computed live by the same code the tests check (scripts/lib/privacy). ",
       "Bits = log2(72 / candidates), meaningful only under a uniform prior. ",
-      "The recommended threshold is private: it can equal your exact income, so it is never sent to the verifier. ",
+      "Recommendations are calculated locally and never sent automatically. Sharing a suggested threshold may itself reveal information (it can equal your exact income); this simulation assumes the verifier accepts the revised request and does not model what the negotiation leaks. ",
       h("a", { href: "#/freelancer" }, "Real testnet proof →")),
   ];
 }
@@ -71,7 +72,7 @@ function stepCard(row, set) {
   const q = row.request;
   const linkedTxt = row.linkedSteps.length ? row.linkedSteps.map((i) => `Q${i + 1}`).join(", ") : "nothing";
   const answer = (c) => set([...state.choices, c]);
-  const risk = a.risk;
+  const risk = a.risk ?? riskLevel(a.combinedBefore);
 
   return h("div", { class: "card" },
     h("div", { class: "eyebrow" }, `Step ${row.step + 1} of ${STORY.length} · ${row.verifier}`),
@@ -96,7 +97,7 @@ function stepCard(row, set) {
       : h("div", { class: "row", style: "margin-top:14px" },
           h("button", { onclick: () => answer("proceed") }, `Prove ≥ ${units(q.threshold)}`),
           h("button", { class: "ghost", onclick: () => answer("cancel") }, "Cancel")),
-    h("p", { class: "small muted", style: "margin:12px 0 0" }, "The app never changes the verifier's request: a lower threshold is something you ask the verifier for."));
+    h("p", { class: "small muted", style: "margin:12px 0 0" }, "The app never changes the verifier's request: a lower threshold is something you ask the verifier for, and asking reveals that number."));
 }
 
 function summaryCard(sim, set) {
@@ -104,16 +105,26 @@ function summaryCard(sim, set) {
   const n = last.after.size;
   const r = riskLevel(n);
   const asAsked = simulate(data, state.mode, STORY.map(() => "proceed"), { k: K }).rows.at(-1).after.size;
+  const count = (c) => sim.rows.filter((x) => x.choice === c).length;
+  const [nProve, nLower, nCancel] = [count("proceed"), count("lower"), count("cancel")];
+  const story =
+    nCancel === STORY.length ? "Maria proved nothing, so the verifiers learned nothing beyond the public log."
+    : n === 1 ? "Every proof was valid and revealed no amount — yet together they point to one wallet, and with it her whole payment history."
+    : (() => {
+        const times = (x) => (x === 1 ? "once" : x === 2 ? "twice" : `${x} times`);
+        const parts = [nProve ? `proved ${nProve} request${nProve > 1 ? "s" : ""} as asked` : null,
+          nLower ? `asked for a lower threshold ${times(nLower)}` : null,
+          nCancel ? `cancelled ${nCancel}` : null].filter(Boolean);
+        const text = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
+        return `She ${text}.`;
+      })();
   return h("div", { class: "card" },
     h("div", { class: "eyebrow" }, "Result"),
     h("div", { class: `risk ${r.level}` },
       h("div", { class: "row" }, h("span", { class: "k" }, String(n)),
         h("span", {}, h("b", {}, n === 1 ? "Maria is identified" : `Maria hides among ${n} wallets`), h("br"),
           h("span", { class: "small" }, `${last.verifier}'s view after the last step · ${MODES[state.mode].label}`)))),
-    h("p", { class: "muted", style: "margin-top:14px" },
-      n === 1
-        ? "Every proof was valid and revealed no amount — yet together they point to one wallet, and with it her whole payment history."
-        : "Same income, same four checks — only the thresholds she agreed to changed.",
+    h("p", { class: "muted", style: "margin-top:14px" }, story,
       asAsked !== n ? h("b", {}, ` Proving every request as asked would have left ${asAsked}.`) : null),
     h("div", { class: "row" },
       h("button", { onclick: () => set([]) }, "Restart"),
@@ -140,15 +151,17 @@ function timeline(sim) {
   const label = { proceed: () => pill("neutral", "proved"), lower: () => pill("ok", "asked lower"), cancel: () => pill("wait", "cancelled") };
   return h("div", { class: "card" },
     h("div", { class: "eyebrow" }, "What has been disclosed"),
-    h("table", { class: "slip" },
+    h("div", { class: "scroll" }, h("table", { class: "slip" },
       h("tr", {}, h("th", {}, "Step"), h("th", {}, "Verifier"), h("th", {}, "Answer"), h("th", { style: "text-align:right" }, "Proven"),
-        h("th", { style: "text-align:right" }, "Alone"), h("th", { style: "text-align:right" }, "Candidates"), h("th", { style: "text-align:right" }, "Revealed")),
+        h("th", { style: "text-align:right" }, "Alone"), h("th", { style: "text-align:right" }, "Candidates"), h("th", { style: "text-align:right" }, "Cumulative ASR")),
       done.map((r) => h("tr", {},
         h("td", {}, `Q${r.step + 1} (${quarter(r.request)})`), h("td", {}, r.verifier), h("td", {}, label[r.choice]()),
         h("td", { class: "num" }, r.proven ? `≥ ${units(r.proven.threshold)}` : "—"),
         h("td", { class: "num" }, r.proven ? String(statementSet(data.receipts, r.proven).size) : "—"),
         h("td", { class: "num" }, h("b", {}, String(r.after.size))),
-        h("td", { class: "num" }, bits(r.bits))))));
+        h("td", { class: "num" }, bits(r.bits)))))),
+    h("p", { class: "small muted", style: "margin:10px 0 0" },
+      "Candidates and cumulative ASR describe the current verifier's view after each step, against all 72 wallets (uniform prior). A cancelled step adds nothing; what was disclosed before stays known."));
 }
 
 const tr = (k, v) => h("tr", {}, h("td", { class: "muted" }, k), h("td", { class: "num" }, v));

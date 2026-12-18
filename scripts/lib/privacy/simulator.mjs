@@ -6,12 +6,15 @@
 // anyway or cancel. The observer model decides which past disclosures the
 // current verifier can link to this one:
 //
-//   independent  nobody links anything (each proof seen alone)
+//   independent  counterfactual baseline: nobody links anything
 //   same         one verifier links its own requests (it knows the applicant)
 //   colluding    all verifiers share what they learned
 //   scoped       HYPOTHETICAL circuit v3 with an app-scoped nullifier
-//                Poseidon(secret, app_id): the link is cryptographic, inside
-//                one app, even with fresh names/wallets. Not implemented.
+//                Poseidon(secret, app_id): proofs to one APP are linked
+//                cryptographically, even with fresh names/wallets. Grouped by
+//                `app` (here one app per verifier). The nullifier lets a
+//                contract DETECT reuse of one secret; its policy decides what
+//                to block. Not full Sybil resistance. Not implemented.
 //
 // In the current circuit the nullifier is per request, so every link here
 // comes from outside the protocol except in the hypothetical `scoped` mode.
@@ -19,21 +22,21 @@ import { assessDisclosure, statementSet, universeOf } from "./nomina.mjs";
 import { intersect, setReduction } from "./sets.mjs";
 
 export const MODES = Object.freeze({
-  independent: { label: "Independent verifiers", short: "Unlinked", hypothetical: false,
-    text: "Each verifier sees one proof and nothing else. Proofs are cryptographically unlinkable." },
+  independent: { label: "Unlinked baseline", short: "Unlinked", hypothetical: false,
+    text: "Counterfactual baseline: as if no verifier could tell that two proofs came from the same person. Proofs are cryptographically unlinkable, but a landlord who receives three of them from Maria knows they are hers." },
   same: { label: "Same verifier", short: "Same verifier", hypothetical: false,
     text: "A verifier links its own requests because it knows who applied (off-chain identity)." },
   colluding: { label: "Colluding verifiers", short: "Colluding", hypothetical: false,
     text: "The landlord and the lender share notes: every proof is linked to every other." },
   scoped: { label: "App-scoped nullifier (hypothetical v3)", short: "v3 nullifier", hypothetical: true,
-    text: "Hypothetical circuit v3: proofs to one app share a nullifier, so they are linked even without identity. Blocks reuse of one secret, not full Sybil resistance. Not implemented." },
+    text: "Hypothetical circuit v3: proofs to one app share a nullifier, so they are linked even without identity (here each verifier is its own app). This lets a contract detect reuse of one secret; its policy decides what to block. Not full Sybil resistance. Not implemented." },
 });
 
 export const STORY = Object.freeze([
-  { statement: 0, verifier: "Landlord" },
-  { statement: 1, verifier: "Landlord" },
-  { statement: 2, verifier: "Landlord" },
-  { statement: 3, verifier: "Lender" },
+  { statement: 0, verifier: "Landlord", app: "rentals" },
+  { statement: 1, verifier: "Landlord", app: "rentals" },
+  { statement: 2, verifier: "Landlord", app: "rentals" },
+  { statement: 3, verifier: "Lender", app: "lending" },
 ]);
 
 export const CHOICES = Object.freeze(["proceed", "lower", "cancel"]);
@@ -43,7 +46,8 @@ export function linked(mode, current, disclosed) {
   if (!MODES[mode]) throw new RangeError(`unknown mode ${mode}`);
   if (mode === "independent") return [];
   if (mode === "colluding") return disclosed;
-  return disclosed.filter((d) => d.verifier === current.verifier); // same, scoped
+  if (mode === "scoped") return disclosed.filter((d) => d.app === current.app);
+  return disclosed.filter((d) => d.verifier === current.verifier); // same
 }
 
 /**
@@ -66,17 +70,20 @@ export function simulate(data, mode, choices = [], { k = 5, me = "MARIA", story 
     const choice = choices[i];
     if (!choice) break;
     if (!CHOICES.includes(choice)) throw new RangeError(`unknown choice ${choice}`);
+    if (choice === "proceed" && a.state !== "ok") throw new RangeError(`step ${i}: cannot prove the request (state ${a.state})`);
     if (choice === "lower" && a.recommended === null) throw new RangeError(`step ${i}: no lower threshold keeps k=${k}`);
     row.choice = choice;
     if (choice !== "cancel") {
-      // "lower": the verifier is asked for, and (in the simulation) accepts, the recommended threshold
+      // "lower": the verifier is asked for, and (in the simulation) accepts, the
+      // recommended threshold. Leakage from the negotiation itself is NOT modelled.
       const threshold = choice === "lower" ? a.recommended : request.threshold;
       const statement = { ...request, threshold };
       row.proven = statement;
       row.after = intersect([before, statementSet(data.receipts, statement)]);
-      disclosed.push({ step: i, verifier: s.verifier, statement });
+      disclosed.push({ step: i, verifier: s.verifier, app: s.app, statement });
     }
-    row.bits = setReduction(universe.size, row.after.size).bits; // vs the whole log, uniform prior
+    // cumulative ASR of this verifier's view vs the whole log (uniform prior)
+    row.bits = setReduction(universe.size, row.after.size).bits;
   }
   return { universe: universe.size, rows, done: rows.length === story.length && rows.at(-1).choice !== null };
 }
