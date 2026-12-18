@@ -171,6 +171,22 @@ const demo = generateDemoData();
   eq(assessDisclosure(demo.receipts, MARIA, [q1, q2, q3], q4, { k: 5 }).recommended, null, "by Q4 k=5 is impossible");
 }
 
+// ------------------------------------------------------------- PR #6 second review
+{
+  const [q1, q2] = demo.statements;
+  const throwsT = (fn, T, msg) => { let e = null; try { fn(); } catch (x) { e = x; } ok(e instanceof T, msg); };
+  const sc = scoresFor(demo.receipts, q1);
+  for (const k of [0, -1, 1.5, NaN, undefined, "5"]) throwsT(() => recommendThreshold(sc, { k, cap: 1n }), RangeError, `recommendThreshold k=${String(k)}`);
+  throwsT(() => assessDisclosure(demo.receipts, MARIA, [{ ...q1, leafCount: 90000 }], q2), RangeError, "snapshot beyond the loaded log");
+  throwsT(() => assessDisclosure(demo.receipts, MARIA, [], { ...q2, leafCount: 865 }), RangeError, "request snapshot beyond the log");
+  eq(assessDisclosure(demo.receipts, MARIA, [{ ...q1, leafCount: 864 }], q2).state, STATES.OK, "leafCount == log size is fine");
+  const { leafCount: _d, ...noSnap } = q1;
+  throwsT(() => disclosureTable(demo.receipts, [noSnap]), TypeError, "disclosureTable requires snapshots");
+  const { leafCount: _l, ...q1Now } = q1;
+  const fresh = assessDisclosure([], MARIA, [], q1Now);
+  eq([fresh.state, fresh.canProve, fresh.recommended], [STATES.CANNOT_PROVE, false, null], "new user, empty log");
+}
+
 // assessDisclosure recommendation == brute force on the combined set
 {
   const [q1, q2, q3, q4] = demo.statements;

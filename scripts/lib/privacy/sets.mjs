@@ -41,12 +41,18 @@ export function setReduction(beforeSize, afterSize) {
   return { bits: Math.log2(beforeSize / afterSize), inconsistent: false };
 }
 
+/** k (minimum anonymity set size) must be a positive safe integer. */
+export function checkK(k) {
+  if (!Number.isSafeInteger(k) || k < 1) throw new RangeError(`k must be a positive safe integer, got ${String(k)}`);
+}
+
 /**
  * Highest threshold t <= cap such that at least k wallets of `within`
  * (default: all) have score >= t. For a monotone ">= t" predicate this is
  * min(cap, k-th largest score). Returns null if impossible.
  */
 export function recommendThreshold(scores, { k, cap, within = null }) {
+  checkK(k);
   const vals = [];
   for (const [w, s] of scores) {
     if (s === null || s === undefined) continue;

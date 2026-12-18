@@ -67,15 +67,18 @@ the prover only and never sent to the verifier automatically.
 | `inconsistent-history` | past disclosures exclude the prover | no risk, no `t*` (the history is wrong) |
 
 Every past disclosure must carry its snapshot (`leafCount` of the root it was proven against); a missing
-snapshot is an error, never silently replaced by the current log. `k` must be a positive integer.
+snapshot is an error, never silently replaced by the current log, and so is a snapshot larger than the loaded
+log (the log is incomplete). With no history the state is never `inconsistent-history`: a new user with no
+receipts gets `cannot-prove`. `k` must be a positive integer (checked in `recommendThreshold` too).
 
 ## Same window, different thresholds
 
 For one window and one snapshot, `S(≥5000) ⊆ S(≥4000)`: the intersection equals the strictest statement and
 looser ones add 0 bits. Leakage through intersection needs **non-nested** candidate sets. Different windows
-are sufficient but not necessary: different snapshots (new receipts between proofs) can also produce them.
-The demo uses disjoint quarters: across 200 seeds with ≥20 candidates per statement, quarterly windows
-reached a single candidate 41 times out of 107, sliding windows twice (independent check by ChatGPT).
+can produce non-nested candidate sets, but do not guarantee them; different snapshots (new receipts between
+proofs) can produce them too. The demo uses disjoint quarters. Independent check by ChatGPT, at threshold
+**5,000** (not the demo's 5,100): over 200 seeds, 107 datasets had ≥20 candidates per statement under both
+designs; quarterly windows reached a single candidate in 41 of them, sliding windows in 2.
 
 ## Limits
 
