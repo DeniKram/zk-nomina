@@ -8,8 +8,8 @@ import { call, ephemeralKey, fund, keypairSigner, read } from "../lib/stellar.js
 import { buildTree, loadReceipts, loadSecret, pickReceipts, prove } from "../lib/zk.js";
 import { analyze, sweep } from "../../../scripts/lib/analyzer.mjs";
 import { fmtAmount, short } from "../lib/format.js";
-import { loadHistory, saveRecord } from "../lib/history.js";
-import { askThreshold, makeRecord, preProofCheck } from "../../../scripts/lib/privacy/history.mjs";
+import { loadHistory, reconcileHistory, saveRecord } from "../lib/history.js";
+import { askThreshold, assessBeforeProof, makeRecord, markVerified } from "../../../scripts/lib/privacy/history.mjs";
 import { connectCard } from "./freelancer.js";
 
 export function proveView(requestId, rerender) {
@@ -83,12 +83,12 @@ async function render(root, requestId, rerender) {
   const risk = riskCard(a, receipts, req, sym);
 
   // ---- linked with your earlier proofs (Privacy History, this browser)
+  // One decision for the prove button. Every closed gate has an explicit
+  // acknowledgement below; an analysis error never silently opens it.
+  try { await reconcileHistory(w.publicKey, (id) => read("get_request", { request_id: BigInt(id) })); } catch { /* pending stays pending */ }
   const { records, dropped } = loadHistory(w.publicKey);
-  let check = null;
-  let checkError = null;
-  try { check = preProofCheck(receipts, w.publicKey, records, req); } catch (e) { checkError = e; }
-  const gate = { open: !(check && check.warn) };
-  const history = historyCard({ check, checkError, records, dropped, req, sym, onProceed: () => { gate.open = true; proveBtn.disabled = !a.canProve; } });
+  const { check, gate } = await assessBeforeProof({ receipts, me: w.publicKey, records, request: req });
+  const history = privacyCheckCard({ gate, check, records, dropped, req, sym, canProve: a.canProve, onProceed: () => { gate.open = true; proveBtn.disabled = !a.canProve; gateNote.remove(); } });
 
   // ---- prove
   const log = activityLog();
@@ -114,26 +114,32 @@ async function render(root, requestId, rerender) {
       tr = await buildTree(rs);
     }
 
+    // Record the disclosure as PENDING before it can happen, so a failure after
+    // submission never loses it; marked verified right after the tx succeeds.
+    const pending = makeRecord({
+      contractId: config().contractId, wallet: w.publicKey, requestId, request: req, root: args.root, leafCount: rs.length, status: "pending",
+    });
+    if (!saveRecord(w.publicKey, pending)) log.add("Browser storage unavailable: this proof will not be in your privacy history.", "err");
+
     const relayer = ephemeralKey();
     log.add(`Creating a one-time relayer account ${relayer.publicKey().slice(0, 6)}… so your wallet never appears in this transaction`);
     await fund(relayer.publicKey());
     log.add("Submitting the proof to the contract…");
     const r = await call(keypairSigner(relayer), "submit_proof", args);
+    const saved = saveRecord(w.publicKey, markVerified(pending, r.hash));
+    log.add(saved ? "Saved to your privacy history (this browser only)." : "Could not save to your privacy history (browser storage unavailable).", saved ? "done" : "err");
     const after = await read("get_request", { request_id: BigInt(requestId) });
     if (after.status?.tag !== "Verified") throw new Error(`submitted, but the request status is ${after.status?.tag ?? after.status}`);
-    // remember what this verifier learned, and the snapshot it was proven on
-    const saved = saveRecord(w.publicKey, makeRecord({
-      contractId: config().contractId, wallet: w.publicKey, requestId, request: req, root: args.root, leafCount: rs.length, txHash: r.hash,
-    }));
-    log.add(saved ? "Saved to your privacy history (this browser only)." : "Could not save to your privacy history (browser storage unavailable).", saved ? "done" : "err");
     const li = log.add("Verified on-chain. ", "done");
     li.lastChild.append(link(txUrl(r.hash), "View transaction"));
     header.replaceWith(statementCard(requestId, after));
     proveBtn.replaceWith(h("div", { class: "verified-big" }, "✓ Income verified"));
   });
+  const gateNote = h("p", { class: "small", style: "color:var(--bad)" },
+    gate.status === "unavailable" ? "The privacy check above could not run: choose “Prove without the history check” to enable this button." : "Read the privacy warning above first: choose “Prove anyway” to enable this button.");
   const proveCard = h("div", { class: "card" },
     h("div", { class: "eyebrow" }, "Prove"),
-    !gate.open ? h("p", { class: "small", style: "color:var(--bad)" }, "Read the history warning above first: choose “Prove anyway” to enable this button.") : null,
+    !gate.open && a.canProve ? gateNote : null,
     a.canProve
       ? h("p", { class: "muted" }, "Your browser builds the proof (~2 s), a throwaway account submits it, and the contract verifies it with Stellar's BN254 host functions.")
       : h("p", { class: "muted" }, "Your receipts don't satisfy this request, so no valid proof exists. (That's the point.)"),
@@ -142,59 +148,60 @@ async function render(root, requestId, rerender) {
   root.replaceChildren(header, slips, risk, history, proveCard);
 }
 
-export function historyCard({ check, checkError, records, dropped, req, sym, onProceed }) {
-  const card = h("div", { class: "card" }, h("div", { class: "eyebrow" }, "Linked with your earlier proofs"));
+export function privacyCheckCard({ gate, check, records, dropped, req, sym, canProve, onProceed }) {
+  const card = h("div", { class: "card" }, h("div", { class: "eyebrow" }, "Privacy check · with your earlier proofs"));
   const note = h("p", { class: "small muted", style: "margin:10px 0 0" },
     "Your privacy history lives only in this browser. Proofs made from another device are not included.",
     dropped ? ` ${dropped} unreadable entr${dropped === 1 ? "y was" : "ies were"} ignored.` : "");
-  if (checkError) {
-    card.append(h("div", { class: "notice" }, `Could not check this request against your history: ${checkError.message}`), note);
+  const proceed = (label) => h("button", { class: "ghost", onclick: (e) => { onProceed(); e.target.closest(".row").replaceWith(h("p", { class: "small" }, "You chose to continue.")); } }, label);
+  const cancel = () => h("a", { class: "btn ghost", href: "#/freelancer" }, "Cancel");
+
+  if (gate.status === "unavailable") {
+    card.append(h("div", { class: "risk high" }, h("b", {}, "Your history could not be checked. "), h("span", { class: "small" }, gate.reason)),
+      h("p", { class: "small", style: "margin-top:10px" }, "Without it, this page cannot tell how much this proof adds to what you already disclosed."),
+      canProve ? h("div", { class: "row", style: "margin-top:12px" }, proceed("Prove without the history check"), cancel()) : null, note);
     return card;
   }
-  if (!records.length) {
-    card.append(h("p", { class: "muted" }, "No earlier proofs from this browser — the analysis above is the whole picture."), note);
-    return card;
-  }
+
   const v = check.verifier;
   const all = check.all;
-  if (v.state === "inconsistent-history" || all.state === "inconsistent-history") {
-    card.append(h("div", { class: "notice" }, "Your saved history does not match the chain (another wallet, a reset, or edited storage). History-based advice is turned off."), note);
-    return card;
+  if (records.length) {
+    const nVerifiers = new Set([...records.map((r) => r.verifier), String(req.verifier)]).size;
+    const line = (label, x) => h("tr", {}, h("td", {}, label), h("td", { class: "num" }, String(x.linked)),
+      h("td", { class: "num" }, h("b", {}, x.state === "ok" ? `${x.combinedBefore} → ${x.combinedAfter}` : "—")));
+    card.append(h("div", { class: "scroll" }, h("table", { class: "slip" },
+      h("tr", {}, h("th", {}, "If…"), h("th", { style: "text-align:right" }, "Earlier proofs linked"), h("th", { style: "text-align:right" }, "Wallets left")),
+      line(`this verifier (${short(String(req.verifier), 4)}) links its own requests`, v),
+      nVerifiers > 1 ? line(`all ${nVerifiers} verifiers involved share notes`, all) : null)));
+  } else {
+    card.append(h("p", { class: "muted" }, "No earlier proofs from this browser, so this check covers this request alone."));
   }
-  const verifierShort = short(String(req.verifier), 4);
-  const nVerifiers = new Set([...records.map((r) => r.verifier), String(req.verifier)]).size;
-  const line = (label, a) => h("tr", {}, h("td", {}, label), h("td", { class: "num" }, String(a.linked)),
-    h("td", { class: "num" }, h("b", {}, a.state === "ok" ? `${a.combinedBefore} → ${a.combinedAfter}` : "—")));
-  card.append(h("div", { class: "scroll" }, h("table", { class: "slip" },
-    h("tr", {}, h("th", {}, "If…"), h("th", { style: "text-align:right" }, "Earlier proofs linked"), h("th", { style: "text-align:right" }, "Wallets left")),
-    line(`this verifier (${verifierShort}) links its own requests`, v),
-    nVerifiers > 1 ? line(`all ${nVerifiers} verifiers involved share notes`, all) : null)));
 
-  if (check.warn) {
-    const rec = v.recommended;
-    const ask = askThreshold(rec);
-    const msg = ask === null ? null
-      : `Could you send me a new zk-Nómina request for ≥ ${fmtAmount(ask, sym)} over periods ${req.period_start}–${req.period_end}?`;
+  if (gate.status === "warn") {
+    // the ONE recommendation: computed on the linked set (= standalone when there is no history)
+    const ask = askThreshold(v.recommended);
+    const msg = ask === null ? null : `Could you send me a new zk-Nómina request for ≥ ${fmtAmount(ask, sym)} over periods ${req.period_start}–${req.period_end}?`;
     const askBox = h("div", {});
-    const actions = h("div", { class: "row", style: "margin-top:12px" },
-      ask !== null ? h("button", { onclick: () => {
-        const copy = h("button", { class: "ghost small" }, "Copy message");
-        copy.onclick = () => navigator.clipboard?.writeText(msg).then(() => (copy.textContent = "Copied"), () => (copy.textContent = "Copy failed"));
-        askBox.replaceChildren(h("div", { class: "notice", style: "margin-top:12px" },
-          h("p", {}, h("b", {}, "Send this to the verifier: "), msg),
-          h("p", { class: "small" }, "The app does not change or send requests. Asking reveals the number you name, so it is rounded down from the private recommendation."),
-          copy));
-      } }, `Request ≥ ${fmtAmount(ask, sym)} instead`) : null,
-      h("button", { class: "ghost", onclick: (e) => { onProceed(); e.target.closest(".row").replaceWith(h("p", { class: "small" }, "You chose to prove the request as asked.")); askBox.replaceChildren(); } }, "Prove anyway"),
-      h("a", { class: "btn ghost", href: "#/freelancer" }, "Cancel"));
+    const headline = v.linked
+      ? `Together with the ${v.linked} proof${v.linked === 1 ? "" : "s"} you already gave this verifier, only ${v.combinedAfter} wallet${v.combinedAfter === 1 ? "" : "s"} would match all of them (fewer than ${v.k}).`
+      : `Only ${v.combinedAfter} wallet${v.combinedAfter === 1 ? "" : "s"} on-chain could produce this proof (fewer than ${v.k}).`;
     card.append(...[
       h("div", { class: `risk ${v.risk.level}`, style: "margin-top:14px" },
         h("div", { class: "row" }, h("div", { class: "k" }, String(v.combinedAfter)),
-          h("div", {}, h("b", {}, "This verifier can narrow you down"), h("div", { class: "small" },
-            `Together with the ${v.linked} proof${v.linked === 1 ? "" : "s"} you already gave it, only ${v.combinedAfter} wallet${v.combinedAfter === 1 ? "" : "s"} would match all of them (fewer than ${v.k}).`)))),
-      ask === null ? h("p", { class: "small", style: "margin-top:10px" }, `No lower threshold keeps ${v.k} wallets any more: your earlier answers already narrowed you down.`) : null,
-      actions, askBox].filter(Boolean));
-  } else if (check.soft) {
+          h("div", {}, h("b", {}, "This verifier can narrow you down"), h("div", { class: "small" }, headline)))),
+      ask === null ? h("p", { class: "small", style: "margin-top:10px" }, `No lower threshold keeps ${v.k} wallets: ${v.linked ? "your earlier answers already narrowed you down" : "too few wallets have income in this window"}.`) : null,
+      h("div", { class: "row", style: "margin-top:12px" },
+        ask !== null ? h("button", { onclick: () => {
+          const copy = h("button", { class: "ghost small" }, "Copy message");
+          copy.onclick = () => navigator.clipboard?.writeText(msg).then(() => (copy.textContent = "Copied"), () => (copy.textContent = "Copy failed"));
+          askBox.replaceChildren(h("div", { class: "notice", style: "margin-top:12px" },
+            h("p", {}, h("b", {}, "Send this to the verifier: "), msg),
+            h("p", { class: "small" }, `Keeps at least ${v.k} wallets${v.linked ? " even with your earlier proofs" : ""}. The app does not change or send requests. Asking reveals the number you name, so it is rounded down from the private recommendation.`),
+            copy));
+        } }, `Request ≥ ${fmtAmount(ask, sym)} instead`) : null,
+        proceed("Prove anyway"), cancel()),
+      askBox].filter(Boolean));
+  } else if (gate.status === "soft") {
     card.append(h("div", { class: "notice", style: "margin-top:12px" },
       `If this verifier shares notes with the others you answered, only ${all.combinedAfter} wallet${all.combinedAfter === 1 ? "" : "s"} would match everything you proved.`));
   }
@@ -202,12 +209,12 @@ export function historyCard({ check, checkError, records, dropped, req, sym, onP
   return card;
 }
 
-function riskCard(a, receipts, req, sym) {
+export function riskCard(a, receipts, req, sym) {
   const t = BigInt(req.threshold);
   const candidates = [t, (t * 3n) / 4n, t / 2n, t / 4n].filter((x, i, arr) => x > 0n && arr.indexOf(x) === i);
   const rows = sweep(receipts, { threshold: t, periodStart: req.period_start, periodEnd: req.period_end }, candidates);
   return h("div", { class: `card` },
-    h("div", { class: "eyebrow" }, "Privacy Risk Analyzer"),
+    h("div", { class: "eyebrow" }, "Privacy Risk Analyzer · this request alone"),
     h("div", { class: `risk ${a.risk.level}` },
       h("div", { class: "row" },
         h("div", { class: "k" }, String(a.anonymitySet)),
@@ -216,10 +223,8 @@ function riskCard(a, receipts, req, sym) {
     h("p", { class: "small muted", style: "margin-top:12px" },
       "Zero knowledge hides which wallet proved it — but anyone can read the public receipt log and count the wallets that satisfy the same statement (3 consecutive months, best receipt per month, in this window). That count is your anonymity set."),
     h("table", { class: "slip" },
-      h("tr", {}, h("th", {}, "If the request asked for ≥"), h("th", { style: "text-align:right" }, "Wallets you'd hide among")),
+      h("tr", {}, h("th", {}, "If the request asked for ≥"), h("th", { style: "text-align:right" }, "Wallets (this request alone)")),
       rows.map((r) => h("tr", {}, h("td", {}, fmtAmount(r.threshold, sym)), h("td", { class: "num" }, String(r.wallets))))),
-    a.safeThreshold !== null && a.anonymitySet < a.k
-      ? h("p", { class: "small", style: "margin-top:10px" }, `Tip: ask the verifier to lower the bar to ≤ ${fmtAmount(a.safeThreshold, sym)} — then you'd hide among at least ${a.k} wallets.`)
-      : null,
+    h("p", { class: "small muted", style: "margin-top:10px" }, "These numbers ignore your earlier proofs. The recommendation is in the privacy check below, which accounts for them."),
     h("p", { class: "small muted" }, `${a.eligible} of ${a.recipients} wallets have 3 consecutive months of receipts in this window.`));
 }

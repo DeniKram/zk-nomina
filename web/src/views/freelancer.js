@@ -7,8 +7,8 @@ import { call, fund, read, xlmBalance } from "../lib/stellar.js";
 import { backupBlob, importSecret, keyFor, loadReceipts, loadSecret, newSecret } from "../lib/zk.js";
 import { runPayroll } from "../lib/demo.js";
 import { fmtAmount, short } from "../lib/format.js";
-import { clearHistory, historyBlob, loadHistory } from "../lib/history.js";
-import { historyTimeline } from "../../../scripts/lib/privacy/history.mjs";
+import { clearHistory, historyBlob, loadHistory, reconcileHistory } from "../lib/history.js";
+import { historyTimeline, isPending, verifySnapshots } from "../../../scripts/lib/privacy/history.mjs";
 
 export function freelancerView(rerender) {
   const w = wallet();
@@ -141,15 +141,18 @@ async function renderSlips(box, w) {
 }
 
 // What each verifier learned from you, and what they could learn together.
-export function renderHistory(box, w, receipts) {
-  const { records, dropped } = loadHistory(w.publicKey);
+export async function renderHistory(box, w, receipts, { readRequest = (id) => read("get_request", { request_id: BigInt(id) }) } = {}) {
   const head = h("div", { class: "eyebrow" }, "Privacy history (this browser only)");
+  try { await reconcileHistory(w.publicKey, readRequest); } catch { /* keep pending records as they are */ }
+  const { records, dropped } = loadHistory(w.publicKey);
   if (!records.length) {
     box.replaceChildren(head, h("p", { class: "muted" }, "No proofs yet. After each proof this page keeps what the verifier learned (threshold, window, snapshot) — never your secret or amounts — so the next request can be checked against it."));
     return;
   }
   let rows;
+  let bad = [];
   try {
+    bad = await verifySnapshots(records, receipts);
     rows = historyTimeline(receipts, records);
   } catch (e) {
     box.replaceChildren(head, h("div", { class: "notice" }, `Could not analyse your history: ${e.message}`));
@@ -161,11 +164,13 @@ export function renderHistory(box, w, receipts) {
   const clr = h("button", { class: "ghost small" }, "Clear");
   clr.onclick = () => { if (confirm("Delete your privacy history from this browser? Future warnings will not know about these proofs.")) { clearHistory(w.publicKey); renderHistory(box, w, receipts); } };
   box.replaceChildren(head,
+    bad.length ? h("div", { class: "notice" }, `The saved snapshot of request ${bad.map((x) => "#" + x).join(", ")} does not match the chain. Warnings before new proofs are disabled until you clear the history.`) : null,
     h("div", { class: "scroll" }, h("table", { class: "slip" },
       h("tr", {}, h("th", {}, "Request"), h("th", {}, "Verifier"), h("th", { style: "text-align:right" }, "Proved ≥"), h("th", {}, "Periods"),
         h("th", { style: "text-align:right" }, "Alone"), h("th", { style: "text-align:right" }, "Same verifier"), h("th", { style: "text-align:right" }, "All verifiers")),
       rows.map((r) => h("tr", {},
-        h("td", {}, h("a", { href: `#/prove/${r.record.requestId}` }, `#${r.record.requestId}`)),
+        h("td", {}, h("a", { href: `#/prove/${r.record.requestId}` }, `#${r.record.requestId}`),
+          isPending(r.record) ? [" ", pill("wait", "pending")] : null, bad.includes(r.record.requestId) ? [" ", pill("bad", "snapshot mismatch")] : null),
         h("td", { class: "mono small" }, short(r.record.verifier, 4)),
         h("td", { class: "num" }, fmtAmount(r.record.threshold, sym)),
         h("td", {}, `${r.record.periodStart}–${r.record.periodEnd}`),
@@ -174,7 +179,7 @@ export function renderHistory(box, w, receipts) {
         h("td", { class: "num" }, h("b", {}, String(r.allVerifiers))))))),
     h("p", { class: "small muted", style: "margin-top:10px" },
       "Wallets that could have produced every proof up to that row: as one proof alone, as seen by that verifier, and if all your verifiers share notes. ",
-      "Each proof is evaluated on the receipt log as it was when you proved it.",
+      "Each proof is evaluated on the receipt log as it was when you proved it. “Pending” = submitted or about to be, not yet confirmed; it counts as disclosed.",
       dropped ? ` ${dropped} unreadable entr${dropped === 1 ? "y was" : "ies were"} ignored.` : ""),
     h("div", { class: "row" }, exp, clr));
 }

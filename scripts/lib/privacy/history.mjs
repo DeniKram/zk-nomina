@@ -11,15 +11,17 @@
 //             (it knows who applied) — the realistic default
 //   all       every verifier you answered shares notes — the worst case
 import { checkK, intersect, riskLevel, setReduction } from "./sets.mjs";
-import { assessDisclosure, statementSet, universeOf } from "./nomina.mjs";
+import { assessDisclosure, checkLeafCount, statementSet, universeOf } from "./nomina.mjs";
+import { MerkleTree } from "../tree.mjs";
 
 export const HISTORY_VERSION = 1;
 const FIELDS = ["contractId", "wallet", "requestId", "verifier", "threshold", "periodStart", "periodEnd", "root", "leafCount", "at"];
 
 /** Build a record after a successful proof (all bigints stored as decimal strings). */
-export function makeRecord({ contractId, wallet, requestId, request, root, leafCount, txHash = null, at = new Date().toISOString() }) {
+export function makeRecord({ contractId, wallet, requestId, request, root, leafCount, txHash = null, status = "verified", at = new Date().toISOString() }) {
   const rec = {
     v: HISTORY_VERSION,
+    status,
     contractId: String(contractId),
     wallet: String(wallet),
     requestId: String(requestId),
@@ -48,6 +50,7 @@ export function validate(r) {
   if (!Number.isSafeInteger(r.periodStart) || !Number.isSafeInteger(r.periodEnd) || r.periodStart > r.periodEnd) return "bad window";
   if (!Number.isSafeInteger(r.leafCount) || r.leafCount < 1) return "bad leafCount";
   if (Number.isNaN(Date.parse(r.at))) return "bad timestamp";
+  if (r.status !== undefined && r.status !== "verified" && r.status !== "pending") return "bad status";
   return null;
 }
 
@@ -64,6 +67,14 @@ export function parseHistory(text) {
 export const serializeHistory = (records) => JSON.stringify(records);
 
 const sortRecords = (rs) => [...rs].sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || Number(a.requestId) - Number(b.requestId));
+
+/**
+ * A record is written as "pending" BEFORE the proof is submitted and marked
+ * "verified" afterwards, so a failure after submission never loses a
+ * disclosure. Pending records count as disclosed (fail-safe) until reconciled.
+ */
+export const isPending = (r) => r.status === "pending";
+export const markVerified = (r, txHash = r.txHash) => ({ ...r, status: "verified", txHash });
 
 /** Add (or replace, same contract + request) a record. */
 export function addRecord(records, rec) {
@@ -111,6 +122,7 @@ export function preProofCheck(receipts, me, records, request, { k = 5 } = {}) {
  * verifiers up to i (worst case). Empty set = inconsistent history.
  */
 export function historyTimeline(receipts, records) {
+  records.forEach((r, i) => checkLeafCount(r.leafCount, `history[${i}] (request #${r.requestId})`, receipts));
   const universe = universeOf(receipts);
   const sets = records.map((r) => statementSet(receipts, toStatement(r)));
   return records.map((r, i) => {
@@ -141,4 +153,68 @@ export function askThreshold(recommended, unit = 10_000_000n) {
   const digits = whole.toString().length;
   const step = 10n ** BigInt(Math.max(0, digits - 2));
   return (whole / step) * step * unit;
+}
+
+/**
+ * Check every stored snapshot against the chain: the root saved with a record
+ * must equal the Merkle root of the first `leafCount` receipts. Receipts need
+ * their `leaf` (as loaded from the contract). Returns request ids that fail.
+ */
+export async function verifySnapshots(records, receipts, { depth = 12 } = {}) {
+  const bad = [];
+  const want = new Map();
+  for (const r of records) {
+    if (!Number.isSafeInteger(r.leafCount) || r.leafCount < 1 || r.leafCount > receipts.length) { bad.push(r.requestId); continue; }
+    if (!want.has(r.leafCount)) want.set(r.leafCount, []);
+    want.get(r.leafCount).push(r);
+  }
+  if (want.size) {
+    const tree = await MerkleTree.create(depth);
+    const max = Math.max(...want.keys());
+    for (let i = 0; i < max; i++) {
+      if (receipts[i].index !== i || receipts[i].leaf === undefined) throw new RangeError(`receipt ${i} missing or out of order`);
+      tree.insert(BigInt(receipts[i].leaf));
+      for (const r of want.get(i + 1) ?? []) if (BigInt(r.root) !== tree.root()) bad.push(r.requestId);
+    }
+  }
+  return bad;
+}
+
+/**
+ * Whether the prove button may be used right away. Every closed gate has an
+ * explicit acknowledgement in the UI ("Prove anyway" / "Prove without the
+ * history check"); nothing fails open.
+ *   clear        no warning
+ *   soft         only the worst case (all verifiers share notes) is below k
+ *   warn         the realistic case is below k — including a FIRST proof
+ *   unavailable  the history could not be checked (error, wrong snapshot,
+ *                history inconsistent with the chain)
+ */
+export function proofGate({ check = null, error = null, badSnapshots = [] } = {}) {
+  if (error) return { status: "unavailable", open: false, reason: error.message ?? String(error) };
+  if (badSnapshots.length) return { status: "unavailable", open: false, reason: `saved snapshot does not match the chain for request ${badSnapshots.map((x) => "#" + x).join(", ")}` };
+  if (!check) return { status: "unavailable", open: false, reason: "no analysis" };
+  if ([check.verifier, check.all].some((a) => a.state === "inconsistent-history")) {
+    return { status: "unavailable", open: false, reason: "your saved history does not match the chain (another wallet, a reset, or edited storage)" };
+  }
+  if (check.warn) return { status: "warn", open: false };
+  return { status: check.soft ? "soft" : "clear", open: true };
+}
+
+/**
+ * Everything the prove page decides before a proof, in one place:
+ * snapshot verification + pre-proof check + gate. Never throws: any failure
+ * becomes gate.status "unavailable" (closed, explicit acknowledgement needed).
+ */
+export async function assessBeforeProof({ receipts, me, records, request, k = 5 }) {
+  let check = null;
+  let error = null;
+  let badSnapshots = [];
+  try {
+    badSnapshots = await verifySnapshots(records, receipts);
+    check = preProofCheck(receipts, me, records, request, { k });
+  } catch (e) {
+    error = e;
+  }
+  return { check, badSnapshots, gate: proofGate({ check, error, badSnapshots }) };
 }

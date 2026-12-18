@@ -24,7 +24,8 @@
     "web:dev": "npm run web:prepare && vite --config web/vite.config.js",
     "web:build": "npm run web:prepare && vite build --config web/vite.config.js",
     "test:privacy": "node scripts/test-privacy.mjs",
-    "test:history": "node scripts/test-history.mjs"
+    "test:history": "node scripts/test-history.mjs",
+    "test:ui": "node scripts/test-ui.mjs"
   },
   "license": "MIT",
   "dependencies": {
@@ -36,6 +37,7 @@
     "snarkjs": "^0.8.1"
   },
   "devDependencies": {
+    "puppeteer-core": "^23.11.1",
     "vite": "^6.4.6",
     "vite-plugin-node-polyfills": "^0.28.0"
   }

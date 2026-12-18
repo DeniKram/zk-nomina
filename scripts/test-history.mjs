@@ -2,9 +2,14 @@
 // and timeline — on the deterministic demo dataset.
 import assert from "node:assert/strict";
 import { generateDemoData, MARIA, UNIT } from "./lib/privacy/demo-data.mjs";
+import { scoresFor } from "./lib/privacy/nomina.mjs";
 import {
-  addRecord, askThreshold, historyTimeline, linkedRecords, makeRecord, parseHistory, preProofCheck, scopeHistory, serializeHistory, validate,
+  addRecord, askThreshold, historyTimeline, isPending, linkedRecords, makeRecord, markVerified, parseHistory, preProofCheck, proofGate,
+  scopeHistory, serializeHistory, validate, verifySnapshots,
 } from "./lib/privacy/history.mjs";
+import { getPoseidon } from "./lib/poseidon.mjs";
+import { MerkleTree } from "./lib/tree.mjs";
+import { keyOf, leafOf } from "./lib/witness.mjs";
 
 let checks = 0;
 const ok = (c, m) => { assert.ok(c, m); checks++; };
@@ -107,6 +112,67 @@ const rec = (i, verifier, extra = {}) => makeRecord({
   eq(t[3].risk.level, "critical");
   eq(t[3].bits, Math.log2(72));
   eq(historyTimeline(demo.receipts, []), []);
+}
+
+// ---------------------------------------------------------------- PR #9 review: gate never deadlocks, never fails open
+{
+  const h3 = [rec(0, LANDLORD), rec(1, LANDLORD), rec(2, LANDLORD)];
+  const s4 = demo.statements[3];
+  // the top Q4 earner: proving its exact Q4 total leaves a tiny crowd
+  const q4scores = [...scoresFor(demo.receipts, s4)].filter(([, v]) => v !== null).sort((a, b) => (a[1] > b[1] ? -1 : 1));
+  const [top, topScore] = q4scores[0];
+
+  // FIRST proof (empty history) with a tiny crowd -> warn, closed, and the UI must offer "Prove anyway"
+  const tiny = preProofCheck(demo.receipts, top, [], req({ ...s4, threshold: topScore }, LENDER));
+  ok(tiny.verifier.combinedAfter < 5 && tiny.verifier.linked === 0, `first proof, ${tiny.verifier.combinedAfter} candidates`);
+  eq(proofGate({ check: tiny }), { status: "warn", open: false }, "first proof with k<5 warns");
+  ok(tiny.verifier.recommended !== null, "and a single recommendation exists for it");
+  // FIRST proof, big crowd -> clear
+  eq(proofGate({ check: preProofCheck(demo.receipts, MARIA, [], req(demo.statements[0], LANDLORD)) }).status, "clear");
+  // worst case only -> soft, open
+  eq(proofGate({ check: preProofCheck(demo.receipts, MARIA, h3, req(s4, LENDER)) }), { status: "soft", open: true });
+  // errors and inconsistent history -> unavailable, closed (explicit acknowledgement required)
+  let err = null; try { preProofCheck(demo.receipts, MARIA, [{ ...h3[0], leafCount: 90000 }], req(s4, LENDER)); } catch (e) { err = e; }
+  ok(err instanceof RangeError);
+  eq(proofGate({ error: err }).status, "unavailable");
+  eq(proofGate({ error: err }).open, false);
+  const wrong = [{ ...rec(0, LANDLORD), threshold: String(5101n * UNIT) }];
+  eq(proofGate({ check: preProofCheck(demo.receipts, MARIA, wrong, req(demo.statements[1], LANDLORD)) }).status, "unavailable");
+  eq(proofGate({ check: preProofCheck(demo.receipts, MARIA, [], req(demo.statements[0], LANDLORD)), badSnapshots: ["7"] }).status, "unavailable");
+  eq(proofGate().open, false, "no analysis never opens the gate");
+
+  // ONE recommendation: the linked one. The standalone threshold is unsafe once history exists.
+  const q3 = preProofCheck(demo.receipts, MARIA, h3.slice(0, 2), req(demo.statements[2], LANDLORD));
+  const standalone = preProofCheck(demo.receipts, MARIA, [], req(demo.statements[2], LANDLORD));
+  ok(q3.verifier.recommended < standalone.verifier.recommended, "linked advice is stricter than standalone");
+  const atStandalone = preProofCheck(demo.receipts, MARIA, h3.slice(0, 2), req({ ...demo.statements[2], threshold: standalone.verifier.recommended }, LANDLORD));
+  ok(atStandalone.warn, "following the standalone tip would still leave < k linked candidates");
+
+  // timeline applies the same snapshot bounds
+  let terr = null; try { historyTimeline(demo.receipts, [{ ...h3[0], leafCount: 90000 }]); } catch (e) { terr = e; }
+  ok(terr instanceof RangeError, "historyTimeline rejects snapshots beyond the log");
+
+  // pending records: valid, counted as disclosed, then marked verified
+  const p = rec(0, LANDLORD, { status: "pending" });
+  ok(isPending(p) && validate(p) === null);
+  eq(markVerified(p, "tx1").status, "verified");
+  eq(validate({ ...p, status: "maybe" }), "bad status");
+  eq(preProofCheck(demo.receipts, MARIA, [p, rec(1, LANDLORD)], req(demo.statements[2], LANDLORD)).verifier.linked, 2, "pending counts as disclosed");
+}
+
+// ---------------------------------------------------------------- stored roots are checked against the chain
+{
+  const pz = await getPoseidon();
+  const keys = new Map(demo.wallets.map((w, i) => [w, keyOf(pz, BigInt(1000 + i))]));
+  const withLeaves = demo.receipts.map((r) => ({ ...r, leaf: leafOf(pz, { key: keys.get(r.recipient), ...r }) }));
+  const tree = await MerkleTree.create(12);
+  const roots = new Map();
+  withLeaves.forEach((r, i) => { tree.insert(r.leaf); roots.set(i + 1, tree.root()); });
+  const good = demo.statements.map((s, i) => rec(i, LANDLORD, { root: roots.get(s.leafCount) }));
+  eq(await verifySnapshots(good, withLeaves), [], "real prefix roots verify");
+  const tampered = [good[0], { ...good[1], root: String(roots.get(good[1].leafCount) + 1n) }, { ...good[2], leafCount: 90000 }];
+  eq(await verifySnapshots(tampered, withLeaves), ["3", "2"], "wrong root and impossible snapshot detected");
+  eq(await verifySnapshots([], withLeaves), []);
 }
 
 console.log(`privacy history OK: ${checks} checks (records, storage, linkage, pre-proof check, timeline)`);
