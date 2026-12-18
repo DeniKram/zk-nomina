@@ -8,3 +8,4 @@ test_snapshots/
 .testnet/
 /web/public/artifacts/
 /web/dist/
+.ui-harness/

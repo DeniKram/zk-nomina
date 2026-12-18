@@ -7,6 +7,8 @@ import { call, fund, read, xlmBalance } from "../lib/stellar.js";
 import { backupBlob, importSecret, keyFor, loadReceipts, loadSecret, newSecret } from "../lib/zk.js";
 import { runPayroll } from "../lib/demo.js";
 import { fmtAmount, short } from "../lib/format.js";
+import { clearHistory, historyBlob, loadHistory, reconcileHistory } from "../lib/history.js";
+import { historyTimeline, isPending, verifySnapshots } from "../../../scripts/lib/privacy/history.mjs";
 
 export function freelancerView(rerender) {
   const w = wallet();
@@ -19,9 +21,11 @@ export function freelancerView(rerender) {
   const keyBox = h("div", { class: "card" }, "Loading…");
   const slipBox = h("div", { class: "card" }, "Loading…");
   const reqBox = requestCard();
-  root.append(walletCard(w, rerender), keyBox, slipBox, reqBox);
-  renderKey(keyBox, w, () => renderSlips(slipBox, w));
-  renderSlips(slipBox, w);
+  const histBox = h("div", { class: "card" }, h("div", { class: "eyebrow" }, "Privacy history"), h("p", { class: "muted" }, "Loading…"));
+  root.append(walletCard(w, rerender), keyBox, slipBox, reqBox, histBox);
+  const slips = () => renderSlips(slipBox, w).then((receipts) => receipts && renderHistory(histBox, w, receipts));
+  renderKey(keyBox, w, slips);
+  slips();
   return root;
 }
 
@@ -108,7 +112,7 @@ async function renderSlips(box, w) {
     receipts = await loadReceipts();
   } catch (e) {
     box.append(h("p", { class: "muted" }, `Could not load receipts: ${e.message}`));
-    return;
+    return null;
   }
   const mine = receipts.filter((r) => r.recipient === w.publicKey);
   const log = activityLog();
@@ -133,6 +137,61 @@ async function renderSlips(box, w) {
     registered ? run : h("p", { class: "small muted" }, "Register your key first (step 1)."),
     log.el,
   );
+  return receipts;
+}
+
+// What each verifier learned from you, and what they could learn together.
+export async function renderHistory(box, w, receipts, { readRequest = (id) => read("get_request", { request_id: BigInt(id) }) } = {}) {
+  const head = h("div", { class: "eyebrow" }, "Privacy history (this browser only)");
+  try { await reconcileHistory(w.publicKey, readRequest); } catch { /* keep pending records as they are */ }
+  const { records, dropped, storageError } = loadHistory(w.publicKey);
+  // Export / Clear exist in every state, including a fully unreadable history:
+  // the app never rewrites a damaged history itself, so recovery must be explicit.
+  const exp = h("button", { class: "ghost small" }, "Export");
+  exp.onclick = () => download(historyBlob(w.publicKey), `zk-nomina-history-${short(w.publicKey, 4)}.json`);
+  const clr = h("button", { class: "ghost small" }, "Clear");
+  clr.onclick = () => { if (confirm("Delete your privacy history from this browser? Future warnings will not know about these proofs.")) { clearHistory(w.publicKey); renderHistory(box, w, receipts, { readRequest }); } };
+  const actions = h("div", { class: "row" }, exp, clr);
+  const damaged = storageError
+    ? h("div", { class: "notice" }, `Your privacy history could not be read from this browser (${storageError.message ?? storageError}).`)
+    : dropped
+      ? h("div", { class: "notice" }, `${dropped} saved history entr${dropped === 1 ? "y is" : "ies are"} unreadable. The app will not overwrite them; new proofs ask you to continue without the history check. Export a copy if you need it, then Clear to start over.`)
+      : null;
+  if (!records.length) {
+    box.replaceChildren(...[head, damaged,
+      damaged ? null : h("p", { class: "muted" }, "No proofs yet. After each proof this page keeps what the verifier learned (threshold, window, snapshot) — never your secret or amounts — so the next request can be checked against it."),
+      damaged ? actions : null].filter(Boolean));
+    return;
+  }
+  let rows;
+  let bad = [];
+  try {
+    bad = await verifySnapshots(records, receipts);
+    rows = historyTimeline(receipts, records);
+  } catch (e) {
+    box.replaceChildren(...[head, damaged, h("div", { class: "notice" }, `Could not analyse your history: ${e.message}`), actions].filter(Boolean));
+    return;
+  }
+  const sym = config().token.symbol;
+  box.replaceChildren(...[head, damaged,
+    bad.length ? h("div", { class: "notice" }, `The saved snapshot of request ${bad.map((x) => "#" + x).join(", ")} does not match the chain. New proofs will ask you to continue without the history check until you clear it.`) : null,
+    h("div", { class: "scroll" }, h("table", { class: "slip" },
+      h("tr", {}, h("th", {}, "Request"), h("th", {}, "Verifier"), h("th", { style: "text-align:right" }, "Proved ≥"), h("th", {}, "Periods"),
+        h("th", { style: "text-align:right" }, "Alone"), h("th", { style: "text-align:right" }, "Same verifier"), h("th", { style: "text-align:right" }, "All verifiers")),
+      rows.map((r) => h("tr", {},
+        h("td", {}, h("a", { href: `#/prove/${r.record.requestId}` }, `#${r.record.requestId}`),
+          isPending(r.record) ? [" ", pill("wait", "pending")] : null, bad.includes(r.record.requestId) ? [" ", pill("bad", "snapshot mismatch")] : null),
+        h("td", { class: "mono small" }, short(r.record.verifier, 4)),
+        h("td", { class: "num" }, fmtAmount(r.record.threshold, sym)),
+        h("td", {}, `${r.record.periodStart}–${r.record.periodEnd}`),
+        h("td", { class: "num" }, String(r.alone)),
+        h("td", { class: "num" }, String(r.sameVerifier)),
+        h("td", { class: "num" }, h("b", {}, String(r.allVerifiers))))))),
+    h("p", { class: "small muted", style: "margin-top:10px" },
+      "Wallets that could have produced every proof up to that row: as one proof alone, as seen by that verifier, and if all your verifiers share notes. ",
+      "Each proof is evaluated on the receipt log as it was when you proved it. “Pending” = submitted or about to be, not yet confirmed; it counts as disclosed.",
+    ),
+    actions].filter(Boolean));
 }
 
 function requestCard() {

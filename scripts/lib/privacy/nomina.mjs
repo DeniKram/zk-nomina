@@ -53,7 +53,7 @@ export const STATES = Object.freeze({
  * receipts we have means the log is incomplete, and evaluating against it
  * would silently understate the candidate set.
  */
-function checkLeafCount(lc, what, receipts) {
+export function checkLeafCount(lc, what, receipts) {
   const ok = (typeof lc === "bigint" && lc >= 0n) || (Number.isSafeInteger(lc) && lc >= 0);
   if (!ok) throw new TypeError(`${what}: leafCount (root snapshot) is required for a past disclosure`);
   if (BigInt(lc) > BigInt(receipts.length)) {

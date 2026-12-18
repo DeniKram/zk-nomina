@@ -118,3 +118,24 @@ The instant demo (`#/demo`, `scripts/lib/privacy/simulator.mjs`) lets you switch
 Colluding, if Maria asks for the recommended thresholds at Q3 (4,850) and Q4 (3,250): 30 → 12 → 5 → 5.
 The simulation assumes the verifier accepts the lower threshold and does not model what the negotiation leaks.
 `scripts/test-privacy.mjs` asserts these numbers and generates a real Groth16 proof on this dataset.
+
+## Privacy History (real proofs)
+
+After every successful proof the web app stores, **in this browser only**, what the verifier learned:
+contract, wallet, request id, verifier address, threshold, window, and the snapshot the proof was made on
+(root + `leafCount`). Never the secret, the amounts or the payers (`scripts/lib/privacy/history.mjs`).
+
+Before the next proof, `preProofCheck` evaluates the request under two linkage assumptions:
+
+| Assumption | Linked history | Effect |
+|---|---|---|
+| this verifier links its own requests (realistic) | records with the same verifier address | below `k`: warning; the prove button stays disabled until the user picks *Prove anyway* |
+| all verifiers involved share notes (worst case) | all records | below `k`: informational notice only |
+
+The warning offers **Request a lower threshold** (a message to copy; the app never changes or sends a request),
+**Prove anyway** and **Cancel**. The number to ask for is the private recommendation rounded down to two
+significant digits (4,850 → 4,800), because the number you say out loud is disclosed too; a lower threshold only
+adds candidates, so it still keeps `k`.
+
+Limits: proofs made from another device are invisible; storage can be cleared or edited (an inconsistent
+history disables the advice instead of guessing); a history snapshot larger than the loaded log is an error.
