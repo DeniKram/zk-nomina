@@ -7,12 +7,22 @@ import { freelancerView } from "./views/freelancer.js";
 import { verifierView } from "./views/verifier.js";
 import { proveView } from "./views/prove.js";
 import { contractsView } from "./views/contracts.js";
+import { simulatorView } from "./views/simulator.js";
 
 const app = document.getElementById("app");
 const content = h("main", { class: "wrap" });
 
+// Wallet restoration hits Stellar RPC / Friendbot, so it only runs once a
+// wallet-dependent page is opened (never on the instant demo or overview).
+let restored = false;
+const needsWallet = (hash) => /^#\/(freelancer|verifier|prove)/.test(hash);
+
 function route() {
   const hash = location.hash || "#/";
+  if (!restored && needsWallet(hash)) {
+    restored = true;
+    restore().then((w) => w && route());
+  }
   const m = hash.match(/^#\/prove\/(\d+)/);
   const rerender = () => route();
   let view;
@@ -20,6 +30,7 @@ function route() {
   else if (hash.startsWith("#/freelancer")) view = freelancerView(rerender);
   else if (hash.startsWith("#/verifier")) view = verifierView(rerender);
   else if (hash.startsWith("#/contracts")) view = contractsView();
+  else if (hash.startsWith("#/demo")) view = simulatorView();
   else view = homeView();
   content.replaceChildren(view);
   document.querySelectorAll("nav.tabs a").forEach((a) => {
@@ -43,6 +54,7 @@ async function start() {
         h("a", { class: "brand", href: "#/" }, h("span", { class: "bars" }, h("i", { style: "width:22px" }), h("i", { style: "width:14px" })), "zk-Nómina"),
         h("nav", { class: "tabs" },
           h("a", { href: "#/" }, "Overview"),
+          h("a", { href: "#/demo" }, "Instant demo"),
           h("a", { href: "#/freelancer" }, "Freelancer"),
           h("a", { href: "#/verifier" }, "Verifier"),
           h("a", { href: "#/contracts" }, "For contracts")),
@@ -57,7 +69,6 @@ async function start() {
   window.addEventListener("hashchange", route);
   onWallet(() => {});
   route();
-  restore().then((w) => w && route());
 }
 
 start();
