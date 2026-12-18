@@ -17,7 +17,9 @@ execFileSync("npx", ["vite", "build", "--config", "scripts/ui/vite.harness.confi
 const dist = path.join(root, ".ui-harness");
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".json": "application/json" };
 const server = http.createServer((q, s) => {
-  const f = path.join(dist, decodeURIComponent(new URL(q.url, "http://x").pathname));
+  let f = path.join(dist, decodeURIComponent(new URL(q.url, "http://x").pathname));
+  // the harness page lives in /test/, the site's config files at the root
+  if (!existsSync(f) && f.startsWith(path.join(dist, "test") + path.sep)) f = path.join(dist, path.basename(f));
   if (!f.startsWith(dist) || !existsSync(f)) { s.writeHead(404).end(); return; }
   s.writeHead(200, { "content-type": types[path.extname(f)] ?? "application/octet-stream" }).end(readFileSync(f));
 }).listen(0);
@@ -85,9 +87,22 @@ try {
     ok(/unreadable/.test(t.text) && t.buttons.includes("Prove without the history check"), "corrupt: reason + acknowledgement");
     ok(!/\bnull\b/.test(t.text), "corrupt: no literal null");
     ok(!t.errs.length, `corrupt: ${t.errs}`);
+
+    // 6. Freelancer: fully unreadable history -> notice + Export/Clear; Clear recovers
+    for (const fc of ["fl-corrupt", "fl-throws"]) {
+      t = await open(fc);
+      ok(t.buttons.includes("Clear") && t.buttons.includes("Export"), `${fc}: Clear and Export available`);
+      ok(fc === "fl-corrupt" ? /unreadable/.test(t.text) && !/No proofs yet/.test(t.text) : /Could not analyse/.test(t.text), `${fc}: explains the problem`);
+      ok(!/\bnull\b/.test(t.text), `${fc}: no literal null`);
+      t.p.once("dialog", (dlg) => dlg.accept());
+      await click(t.p, "Clear");
+      await t.p.waitForFunction(() => /No proofs yet/.test(document.body.innerText), { timeout: 5000 });
+      ok(await t.p.evaluate((k) => localStorage.getItem(k) === null, (await t.p.evaluate(() => window.harness)).key), `${fc}: Clear removed the stored history`);
+      ok(!t.errs.length, `${fc}: ${t.errs}`);
+    }
   }
 } finally {
   await browser.close();
   server.close();
 }
-console.log(`ui OK: ${checks} checks (first proof warn/clear, one recommendation, fail-closed history, corrupt storage; 1100px and 390px)`);
+console.log(`ui OK: ${checks} checks (first proof warn/clear, one recommendation, fail-closed history, corrupt storage, history recovery; 1100px and 390px)`);

@@ -35,9 +35,12 @@ export function clearHistory(wallet) {
   try { localStorage.removeItem(key(wallet)); } catch { /* ignore */ }
 }
 
+/** Export: readable records, plus the raw stored text when some entries are unreadable. */
 export function historyBlob(wallet) {
-  const { records } = loadHistory(wallet);
-  return new Blob([JSON.stringify({ app: "zk-nomina", kind: "privacy-history", records }, null, 2)], { type: "application/json" });
+  const { records, dropped } = loadHistory(wallet);
+  let raw = null;
+  if (dropped) { try { raw = localStorage.getItem(key(wallet)); } catch { /* unavailable */ } }
+  return new Blob([JSON.stringify({ app: "zk-nomina", kind: "privacy-history", records, ...(raw !== null ? { raw } : {}) }, null, 2)], { type: "application/json" });
 }
 
 function write(wallet, records) {

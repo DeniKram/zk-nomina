@@ -28,6 +28,21 @@ const rec = (i, verifier, extra = {}) => makeRecord({ contractId: "C", wallet: M
   root: roots.get(d.statements[i].leafCount), leafCount: d.statements[i].leafCount, at: `2026-0${i + 1}-15T00:00:00Z`, ...extra });
 
 const c = new URLSearchParams(location.search).get("case");
+
+// Freelancer history recovery cases: real renderHistory with localStorage
+if (c === "fl-corrupt" || c === "fl-throws") {
+  const { loadConfig, config } = await import("../src/lib/config.js");
+  const { renderHistory } = await import("../src/views/freelancer.js");
+  await loadConfig();
+  const k = `nomina.history.${config().contractId}.${MARIA}`;
+  const r0 = makeRecord({ contractId: config().contractId, wallet: MARIA, requestId: 1, request: req(d.statements[0], L),
+    root: roots.get(d.statements[0].leafCount), leafCount: 90000, at: "2026-01-15T00:00:00Z" });
+  localStorage.setItem(k, c === "fl-corrupt" ? "{not json" : JSON.stringify([r0]));
+  const box = h("div", { class: "card", id: "hist" });
+  document.getElementById("app").append(box);
+  await renderHistory(box, { publicKey: MARIA }, receipts, { readRequest: async () => { throw new Error("offline"); } });
+  window.harness = { status: c, key: k };
+} else {
 let me = MARIA, records = [], request, dropped = 0;
 if (c === "first-tiny") {
   const [top, score] = [...scoresFor(d.receipts, d.statements[3])].filter(([, v]) => v !== null).sort((a, b) => (a[1] > b[1] ? -1 : 1))[0];
@@ -46,3 +61,4 @@ const card = privacyCheckCard({ gate, check, records, dropped, req: request, sym
   onProceed: () => { gate.open = true; proveBtn.disabled = !a.canProve; } });
 document.getElementById("app").append(riskCard(a, d.receipts, request, "XLM"), card, h("div", { class: "card" }, proveBtn));
 window.harness = { status: gate.status, canProve: a.canProve };
+}

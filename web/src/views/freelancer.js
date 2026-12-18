@@ -144,9 +144,23 @@ async function renderSlips(box, w) {
 export async function renderHistory(box, w, receipts, { readRequest = (id) => read("get_request", { request_id: BigInt(id) }) } = {}) {
   const head = h("div", { class: "eyebrow" }, "Privacy history (this browser only)");
   try { await reconcileHistory(w.publicKey, readRequest); } catch { /* keep pending records as they are */ }
-  const { records, dropped } = loadHistory(w.publicKey);
+  const { records, dropped, storageError } = loadHistory(w.publicKey);
+  // Export / Clear exist in every state, including a fully unreadable history:
+  // the app never rewrites a damaged history itself, so recovery must be explicit.
+  const exp = h("button", { class: "ghost small" }, "Export");
+  exp.onclick = () => download(historyBlob(w.publicKey), `zk-nomina-history-${short(w.publicKey, 4)}.json`);
+  const clr = h("button", { class: "ghost small" }, "Clear");
+  clr.onclick = () => { if (confirm("Delete your privacy history from this browser? Future warnings will not know about these proofs.")) { clearHistory(w.publicKey); renderHistory(box, w, receipts, { readRequest }); } };
+  const actions = h("div", { class: "row" }, exp, clr);
+  const damaged = storageError
+    ? h("div", { class: "notice" }, `Your privacy history could not be read from this browser (${storageError.message ?? storageError}).`)
+    : dropped
+      ? h("div", { class: "notice" }, `${dropped} saved history entr${dropped === 1 ? "y is" : "ies are"} unreadable. The app will not overwrite them; new proofs ask you to continue without the history check. Export a copy if you need it, then Clear to start over.`)
+      : null;
   if (!records.length) {
-    box.replaceChildren(head, h("p", { class: "muted" }, "No proofs yet. After each proof this page keeps what the verifier learned (threshold, window, snapshot) — never your secret or amounts — so the next request can be checked against it."));
+    box.replaceChildren(...[head, damaged,
+      damaged ? null : h("p", { class: "muted" }, "No proofs yet. After each proof this page keeps what the verifier learned (threshold, window, snapshot) — never your secret or amounts — so the next request can be checked against it."),
+      damaged ? actions : null].filter(Boolean));
     return;
   }
   let rows;
@@ -155,15 +169,11 @@ export async function renderHistory(box, w, receipts, { readRequest = (id) => re
     bad = await verifySnapshots(records, receipts);
     rows = historyTimeline(receipts, records);
   } catch (e) {
-    box.replaceChildren(head, h("div", { class: "notice" }, `Could not analyse your history: ${e.message}`));
+    box.replaceChildren(...[head, damaged, h("div", { class: "notice" }, `Could not analyse your history: ${e.message}`), actions].filter(Boolean));
     return;
   }
   const sym = config().token.symbol;
-  const exp = h("button", { class: "ghost small" }, "Export");
-  exp.onclick = () => download(historyBlob(w.publicKey), `zk-nomina-history-${short(w.publicKey, 4)}.json`);
-  const clr = h("button", { class: "ghost small" }, "Clear");
-  clr.onclick = () => { if (confirm("Delete your privacy history from this browser? Future warnings will not know about these proofs.")) { clearHistory(w.publicKey); renderHistory(box, w, receipts); } };
-  box.replaceChildren(...[head,
+  box.replaceChildren(...[head, damaged,
     bad.length ? h("div", { class: "notice" }, `The saved snapshot of request ${bad.map((x) => "#" + x).join(", ")} does not match the chain. New proofs will ask you to continue without the history check until you clear it.`) : null,
     h("div", { class: "scroll" }, h("table", { class: "slip" },
       h("tr", {}, h("th", {}, "Request"), h("th", {}, "Verifier"), h("th", { style: "text-align:right" }, "Proved ≥"), h("th", {}, "Periods"),
@@ -180,8 +190,8 @@ export async function renderHistory(box, w, receipts, { readRequest = (id) => re
     h("p", { class: "small muted", style: "margin-top:10px" },
       "Wallets that could have produced every proof up to that row: as one proof alone, as seen by that verifier, and if all your verifiers share notes. ",
       "Each proof is evaluated on the receipt log as it was when you proved it. “Pending” = submitted or about to be, not yet confirmed; it counts as disclosed.",
-      dropped ? ` ${dropped} unreadable entr${dropped === 1 ? "y was" : "ies were"} ignored.` : ""),
-    h("div", { class: "row" }, exp, clr)].filter(Boolean));
+    ),
+    actions].filter(Boolean));
 }
 
 function requestCard() {
