@@ -92,7 +92,8 @@ designs; quarterly windows reached a single candidate in 41 of them, sliding win
 ## Demo dataset (synthetic, labelled)
 
 `scripts/lib/privacy/demo-data.mjs`, seed 7: 72 wallets, 12 months. Maria earns steadily, the others are
-volatile. Her landlord checks every quarter:
+volatile. She proves her quarterly income four times: Q1–Q3 to her **landlord**, Q4 to a **lender**. The table
+below is the colluding view (both verifiers share what they learned, so all four proofs are linked):
 
 | Disclosure | Candidates alone | Linked candidates | ASR (bits) |
 |---|---:|---:|---:|
@@ -104,4 +105,16 @@ volatile. Her landlord checks every quarter:
 Every proof alone hides Maria among 22–30 wallets; together they identify her (6.17 bits in total).
 The teaching moment is Q3: with k = 5 the analyzer recommends **≥ 4,850** (keeps ≥ 5 linked candidates)
 instead of 5,100 (leaves 4). By Q4, k = 5 is already impossible under that history.
+
+The instant demo (`#/demo`, `scripts/lib/privacy/simulator.mjs`) lets you switch the observer model:
+
+| Observer model | Q1 | Q2 | Q3 | Q4 |
+|---|---:|---:|---:|---:|
+| Unlinked baseline (counterfactual) | 30 | 26 | 22 | 24 |
+| Same verifier (landlord links Q1–Q3; lender starts fresh) | 30 | 12 | 4 | 24 |
+| Colluding verifiers | 30 | 12 | 4 | **1** |
+| App-scoped nullifier, hypothetical v3 (one app per verifier) | 30 | 12 | 4 | 24 |
+
+Colluding, if Maria asks for the recommended thresholds at Q3 (4,850) and Q4 (3,250): 30 → 12 → 5 → 5.
+The simulation assumes the verifier accepts the lower threshold and does not model what the negotiation leaks.
 `scripts/test-privacy.mjs` asserts these numbers and generates a real Groth16 proof on this dataset.
