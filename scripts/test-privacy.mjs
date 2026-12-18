@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import * as snarkjs from "snarkjs";
 import { analyzeSequence, candidates, intersect, recommendThreshold, riskLevel, setReduction } from "./lib/privacy/sets.mjs";
+import { MODES, simulate, linked } from "./lib/privacy/simulator.mjs";
 import { STATES, assessDisclosure, disclosureTable, scoresFor, snapshot, statementSet, universeOf } from "./lib/privacy/nomina.mjs";
 import { DEFAULTS, MARIA, UNIT, generateDemoData } from "./lib/privacy/demo-data.mjs";
 import { getPoseidon } from "./lib/poseidon.mjs";
@@ -171,6 +172,42 @@ const demo = generateDemoData();
   eq(assessDisclosure(demo.receipts, MARIA, [q1, q2, q3], q4, { k: 5 }).recommended, null, "by Q4 k=5 is impossible");
 }
 
+// ------------------------------------------------------------- Disclosure Simulator (instant demo)
+{
+  const P = ["proceed", "proceed", "proceed", "proceed"];
+  const sizes = (m, c = P) => simulate(demo, m, c).rows.map((r) => r.after.size);
+  eq(sizes("independent"), [30, 26, 22, 24], "independent: each proof alone");
+  eq(sizes("same"), [30, 12, 4, 24], "same verifier: the lender starts fresh");
+  eq(sizes("colluding"), [30, 12, 4, 1], "colluding: Maria identified");
+  eq(sizes("scoped"), sizes("same"), "v3 scoped nullifier links like one verifier per app");
+  ok(MODES.scoped.hypothetical && !MODES.same.hypothetical, "v3 is labelled hypothetical");
+
+  const c = simulate(demo, "colluding", P);
+  ok(c.done && c.rows[2].assessment.dangerous && c.rows[3].assessment.recommended === null, "Q3 warns, Q4 has no safe option");
+  eq(c.rows[2].assessment.recommended, 4850n * UNIT);
+  eq(c.rows[3].bits, Math.log2(72), "Q4 total: log2(72) bits vs the whole log");
+
+  // protecting yourself: lower at Q3, then at Q4 -> never below k
+  const safe = simulate(demo, "colluding", ["proceed", "proceed", "lower", "lower"]);
+  eq(safe.rows.map((r) => r.after.size), [30, 12, 5, 5]);
+  eq(safe.rows.map((r) => r.proven.threshold / UNIT), [5100n, 5100n, 4850n, 3250n]);
+  ok(safe.rows.every((r) => r.after.has(MARIA)), "Maria is always among the candidates");
+  eq(simulate(demo, "colluding", ["proceed", "proceed", "lower", "proceed"]).rows[3].after.size, 2);
+
+  // cancel discloses nothing; partial runs stop at the first unanswered step
+  const cancelled = simulate(demo, "colluding", ["proceed", "proceed", "proceed", "cancel"]);
+  eq([cancelled.rows[3].after.size, cancelled.rows[3].proven], [4, null]);
+  const partial = simulate(demo, "same", ["proceed"]);
+  ok(partial.rows.length === 2 && partial.rows[1].choice === null && !partial.done, "stops at step 2");
+
+  // bad input
+  const throwsR = (fn, msg) => { let e = null; try { fn(); } catch (x) { e = x; } ok(e instanceof RangeError, msg); };
+  throwsR(() => simulate(demo, "nope", P), "unknown mode");
+  throwsR(() => simulate(demo, "same", ["maybe"]), "unknown choice");
+  throwsR(() => simulate(demo, "colluding", ["proceed", "proceed", "proceed", "lower"]), "lower without a safe threshold");
+  eq(linked("independent", { verifier: "Landlord" }, [{ verifier: "Landlord" }]), []);
+}
+
 // assessDisclosure recommendation == brute force on the combined set
 {
   const [q1, q2, q3, q4] = demo.statements;
@@ -205,5 +242,5 @@ const demo = generateDemoData();
   ok(await snarkjs.groth16.verify(vk, publicSignals, proof), "real Groth16 proof of Maria's Q4 on the demo dataset");
 }
 
-console.log(`privacy core OK: ${checks} checks (sets, snapshots, nesting, demo story 30→12→4→1, assessDisclosure, real proof)`);
+console.log(`privacy core OK: ${checks} checks (sets, snapshots, nesting, demo story 30→12→4→1, assessDisclosure, simulator, real proof)`);
 process.exit(0);
