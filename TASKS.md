@@ -28,3 +28,11 @@ Deadline: **2026-12-29 20:00 UTC** (21:00 Barcelona). Only work done during the 
 - ☐ `[claude]` Polish after first real run (UX, errors, copy), video script
 - ☐ `[gpt]` Review every PR before merge
 - ☐ `[denis]` Demo video (2–3 min), DoraHacks submission
+
+## v2 (approved 2026-12-18)
+- ☐ `[gpt]` Live check of PR #5 on the site (demo payroll → request → Verified)
+- ◐ `[claude]` PR v2-1: privacy core (`scripts/lib/privacy/`), demo data generator, tests, `docs/privacy-model.md`
+- ☐ `[claude]` PR v2-2: instant Interactive Demo (synthetic, no RPC) + Disclosure Simulator
+- ☐ `[claude]` PR v2-3: local history (root + leaf count) + pre-proof warning (lower / proceed / cancel)
+- ☐ `[gpt]` Review math of each PR; README threat model
+- ☐ `[claude]` Polish; `[denis]` video; extend_ttl before submission
