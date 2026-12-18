@@ -239,23 +239,32 @@ export function applyReconcile(current, updates) {
 
 /**
  * Settle pending records against the chain. Storage-agnostic: `load()` returns
- * the current records, `save(records)` writes them. The history is RE-READ
- * after the network calls, so concurrent writes are never overwritten.
+ * { records, dropped, storageError } (or a plain array), `save(records)` writes.
+ * The history is RE-READ after the network calls, so concurrent writes are
+ * never overwritten. It never writes while either read reported unreadable
+ * entries or a storage error: rewriting would silently delete the unreadable
+ * entries (and the "history incomplete" signal with them) or wipe everything.
  *   Verified            -> verified
  *   expired, unverified -> dropped (nothing was disclosed)
  *   otherwise / error   -> stays pending (counts as disclosed)
+ * Returns { records, written, refused }.
  */
 export async function reconcile({ load, save, readRequest, now = Date.now() / 1000 }) {
-  const pending = load().filter(isPending);
+  const read = () => { const x = load(); return Array.isArray(x) ? { records: x, dropped: 0, storageError: null } : x; };
+  const unsafe = (x) => (x.dropped ?? 0) > 0 || !!x.storageError;
+  const first = read();
+  if (unsafe(first)) return { records: first.records, written: false, refused: true };
   const updates = new Map();
-  for (const r of pending) {
+  for (const r of first.records.filter(isPending)) {
     let req;
     try { req = await readRequest(r.requestId); } catch { continue; }
     if ((req?.status?.tag ?? req?.status) === "Verified") updates.set(r.requestId, "verified");
     else if (req && Number(req.expires_at) < now) updates.set(r.requestId, "drop");
   }
-  if (!updates.size) return load();
-  const next = applyReconcile(load(), updates);
+  if (!updates.size) return { records: first.records, written: false, refused: false };
+  const second = read();
+  if (unsafe(second)) return { records: second.records, written: false, refused: true };
+  const next = applyReconcile(second.records, updates);
   save(next);
-  return next;
+  return { records: next, written: true, refused: false };
 }

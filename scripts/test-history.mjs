@@ -205,7 +205,7 @@ const rec = (i, verifier, extra = {}) => makeRecord({
     store = [rec(0, LANDLORD), { ...rec(2, LANDLORD), txHash: "hash3" }, rec(3, LENDER, { txHash: "hash4" })];
     return { status: { tag: "Verified" }, expires_at: 9e9 };
   };
-  const out = await reconcile({ load: () => store, save: (rs) => { store = rs; }, readRequest });
+  const out = (await reconcile({ load: () => store, save: (rs) => { store = rs; }, readRequest })).records;
   eq(out.map((r) => [r.requestId, r.status, r.txHash]), [["1", "verified", null], ["3", "verified", "hash3"], ["4", "verified", "hash4"]], "no lost record, no lost hash");
   eq(store, out);
 
@@ -216,6 +216,37 @@ const rec = (i, verifier, extra = {}) => makeRecord({
   store = [p3];
   await reconcile({ load: () => store, save: (rs) => { store = rs; }, readRequest: async () => { throw new Error("rpc down"); } });
   eq(store, [p3]);
+}
+
+// ---------------------------------------------------------------- final review: never rewrite an unreadable history
+{
+  const p3 = rec(2, LANDLORD, { status: "pending" });
+  const verified = async () => ({ status: { tag: "Verified" }, expires_at: 9e9 });
+  // pending + an unreadable entry: no write, the unreadable signal survives, the gate stays closed
+  let raw = JSON.stringify([rec(0, LANDLORD), { v: 1, junk: true }, p3]);
+  let writes = 0;
+  const loadRaw = () => parseHistory(raw);
+  const r1 = await reconcile({ load: loadRaw, save: (rs) => { writes++; raw = serializeHistory(rs); }, readRequest: verified });
+  eq([r1.written, r1.refused, writes], [false, true, 0], "mixed pending + corrupt: reconciliation refuses to write");
+  eq(parseHistory(raw).dropped, 1, "the unreadable entry is still there");
+  const s3 = req(demo.statements[2], LANDLORD);
+  const { records, dropped } = parseHistory(raw);
+  eq((await assessBeforeProof({ receipts: demo.receipts, me: MARIA, records, request: s3, dropped })).gate.status, "unavailable", "gate stays closed after reconciliation");
+
+  // second read fails (transient storage error): nothing is written, nothing is lost
+  let store = [rec(0, LANDLORD), p3];
+  let reads = 0;
+  writes = 0;
+  const r2 = await reconcile({
+    load: () => (++reads === 1 ? { records: store, dropped: 0, storageError: null } : { records: [], dropped: 0, storageError: new Error("SecurityError") }),
+    save: (rs) => { writes++; store = rs; }, readRequest: verified,
+  });
+  eq([r2.written, r2.refused, writes, store.length], [false, true, 0, 2], "second-read storage failure: history kept");
+
+  // clean history still reconciles
+  store = [p3];
+  const r3 = await reconcile({ load: () => store, save: (rs) => { store = rs; }, readRequest: verified });
+  eq([r3.written, store[0].status], [true, "verified"]);
 }
 
 console.log(`privacy history OK: ${checks} checks (records, storage, linkage, pre-proof check, timeline)`);

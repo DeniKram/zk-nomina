@@ -18,8 +18,15 @@ export function loadHistory(wallet) {
   return { records: scopeHistory(records, { contractId: config().contractId, wallet }), dropped, storageError };
 }
 
+/**
+ * Add a record. Refuses (returns false) when the stored history has unreadable
+ * entries or cannot be read: rewriting it would delete those entries. The
+ * user recovers explicitly with Clear (or Export first).
+ */
 export function saveRecord(wallet, rec) {
-  const next = addRecord(loadHistory(wallet).records, rec);
+  const cur = loadHistory(wallet);
+  if (cur.dropped > 0 || cur.storageError) return false;
+  const next = addRecord(cur.records, rec);
   try { localStorage.setItem(key(wallet), serializeHistory(next)); } catch { return false; }
   return true;
 }
@@ -40,5 +47,5 @@ function write(wallet, records) {
 
 /** Settle pending records (see reconcile() in history.mjs: re-reads storage after the RPC calls). */
 export function reconcileHistory(wallet, readRequest) {
-  return reconcile({ load: () => loadHistory(wallet).records, save: (rs) => write(wallet, rs), readRequest });
+  return reconcile({ load: () => loadHistory(wallet), save: (rs) => write(wallet, rs), readRequest });
 }

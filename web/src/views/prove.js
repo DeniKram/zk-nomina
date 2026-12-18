@@ -119,7 +119,7 @@ async function render(root, requestId, rerender) {
     const pending = makeRecord({
       contractId: config().contractId, wallet: w.publicKey, requestId, request: req, root: args.root, leafCount: rs.length, status: "pending",
     });
-    if (!saveRecord(w.publicKey, pending)) log.add("Browser storage unavailable: this proof will not be in your privacy history.", "err");
+    if (!saveRecord(w.publicKey, pending)) log.add("Your privacy history is unreadable or unavailable, so this proof will not be added to it (clear it on the Freelancer page to start over).", "err");
 
     const relayer = ephemeralKey();
     log.add(`Creating a one-time relayer account ${relayer.publicKey().slice(0, 6)}… so your wallet never appears in this transaction`);
@@ -127,7 +127,7 @@ async function render(root, requestId, rerender) {
     log.add("Submitting the proof to the contract…");
     const r = await call(keypairSigner(relayer), "submit_proof", args);
     const saved = saveRecord(w.publicKey, markVerified(pending, r.hash));
-    log.add(saved ? "Saved to your privacy history (this browser only)." : "Could not save to your privacy history (browser storage unavailable).", saved ? "done" : "err");
+    log.add(saved ? "Saved to your privacy history (this browser only)." : "Not saved to your privacy history (it is unreadable or unavailable).", saved ? "done" : "err");
     const after = await read("get_request", { request_id: BigInt(requestId) });
     if (after.status?.tag !== "Verified") throw new Error(`submitted, but the request status is ${after.status?.tag ?? after.status}`);
     const li = log.add("Verified on-chain. ", "done");
