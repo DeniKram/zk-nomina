@@ -1,16 +1,21 @@
 // Privacy History storage: this browser only, per contract and wallet.
 // The pure logic (format, linkage, analysis) is scripts/lib/privacy/history.mjs.
 import { config } from "./config.js";
-import { addRecord, isPending, markVerified, parseHistory, scopeHistory, serializeHistory } from "../../../scripts/lib/privacy/history.mjs";
+import { addRecord, parseHistory, reconcile, scopeHistory, serializeHistory } from "../../../scripts/lib/privacy/history.mjs";
 
 const key = (wallet) => `nomina.history.${config().contractId}.${wallet}`;
 
-/** { records, dropped } for this wallet on the configured contract. */
+/**
+ * { records, dropped, storageError } for this wallet on the configured
+ * contract. Unreadable entries and storage errors are reported, never hidden:
+ * the prove page treats them as "history unavailable".
+ */
 export function loadHistory(wallet) {
   let text = null;
-  try { text = localStorage.getItem(key(wallet)); } catch { /* storage unavailable */ }
+  let storageError = null;
+  try { text = localStorage.getItem(key(wallet)); } catch (e) { storageError = e; }
   const { records, dropped } = parseHistory(text);
-  return { records: scopeHistory(records, { contractId: config().contractId, wallet }), dropped };
+  return { records: scopeHistory(records, { contractId: config().contractId, wallet }), dropped, storageError };
 }
 
 export function saveRecord(wallet, rec) {
@@ -33,24 +38,7 @@ function write(wallet, records) {
   return true;
 }
 
-/**
- * Settle "pending" records (written before submit_proof): Verified -> verified;
- * expired and never verified -> nothing was disclosed, drop it; otherwise keep
- * it pending (it still counts as disclosed). Network errors keep it pending.
- */
-export async function reconcileHistory(wallet, readRequest) {
-  const { records } = loadHistory(wallet);
-  const now = Date.now() / 1000;
-  const out = [];
-  let changed = false;
-  for (const r of records) {
-    if (!isPending(r)) { out.push(r); continue; }
-    let req = null;
-    try { req = await readRequest(r.requestId); } catch { out.push(r); continue; }
-    if ((req?.status?.tag ?? req?.status) === "Verified") { out.push(markVerified(r)); changed = true; }
-    else if (req && Number(req.expires_at) < now) changed = true;
-    else out.push(r);
-  }
-  if (changed) write(wallet, out);
-  return out;
+/** Settle pending records (see reconcile() in history.mjs: re-reads storage after the RPC calls). */
+export function reconcileHistory(wallet, readRequest) {
+  return reconcile({ load: () => loadHistory(wallet).records, save: (rs) => write(wallet, rs), readRequest });
 }

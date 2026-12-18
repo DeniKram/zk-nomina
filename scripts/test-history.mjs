@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { generateDemoData, MARIA, UNIT } from "./lib/privacy/demo-data.mjs";
 import { scoresFor } from "./lib/privacy/nomina.mjs";
 import {
-  addRecord, askThreshold, historyTimeline, isPending, linkedRecords, makeRecord, markVerified, parseHistory, preProofCheck, proofGate,
+  addRecord, applyReconcile, askThreshold, assessBeforeProof, reconcile, historyTimeline, isPending, linkedRecords, makeRecord, markVerified, parseHistory, preProofCheck, proofGate,
   scopeHistory, serializeHistory, validate, verifySnapshots,
 } from "./lib/privacy/history.mjs";
 import { getPoseidon } from "./lib/poseidon.mjs";
@@ -173,6 +173,49 @@ const rec = (i, verifier, extra = {}) => makeRecord({
   const tampered = [good[0], { ...good[1], root: String(roots.get(good[1].leafCount) + 1n) }, { ...good[2], leafCount: 90000 }];
   eq(await verifySnapshots(tampered, withLeaves), ["3", "2"], "wrong root and impossible snapshot detected");
   eq(await verifySnapshots([], withLeaves), []);
+}
+
+// ---------------------------------------------------------------- PR #9 re-review: dropped entries, concurrent reconcile
+{
+  // dropped / unreadable storage -> closed, even when the remaining history says "clear"
+  const ok1 = preProofCheck(demo.receipts, MARIA, [], req(demo.statements[0], LANDLORD));
+  eq(proofGate({ check: ok1 }).status, "clear");
+  eq(proofGate({ check: ok1, dropped: 1 }), { status: "unavailable", open: false, reason: "1 saved history entry is unreadable, so earlier disclosures may be missing" });
+  eq(proofGate({ check: ok1, storageError: new Error("SecurityError") }).status, "unavailable");
+  // the reviewer's case: valid history warns; the same history lost to corrupt JSON must not open the gate
+  const h2 = [rec(0, LANDLORD), rec(1, LANDLORD)];
+  const s3 = req(demo.statements[2], LANDLORD);
+  eq((await assessBeforeProof({ receipts: demo.receipts.map((r) => ({ ...r })), me: MARIA, records: h2, request: s3 })).gate.status, "unavailable",
+    "(no leaves on plain demo receipts -> snapshot check fails closed)");
+  const corrupt = parseHistory("{not json");
+  const g = (await assessBeforeProof({ receipts: demo.receipts, me: MARIA, records: corrupt.records, request: s3, dropped: corrupt.dropped })).gate;
+  eq([g.status, g.open], ["unavailable", false], "corrupt JSON fails closed");
+
+  // applyReconcile only touches records that are still pending
+  const p3 = rec(2, LANDLORD, { status: "pending" });
+  const cur = [rec(0, LANDLORD), { ...rec(2, LANDLORD), txHash: "hash3" }, rec(3, LENDER, { txHash: "hash4" })];
+  eq(applyReconcile(cur, new Map([["3", "drop"]])), cur, "verified-meanwhile record is not dropped");
+  eq(applyReconcile([p3], new Map([["3", "verified"]]))[0].status, "verified");
+  eq(applyReconcile([p3], new Map([["3", "drop"]])), []);
+
+  // concurrent tab: while the RPC is pending, another tab verifies #3 (with its hash) and adds #4
+  let store = [rec(0, LANDLORD), p3];
+  const readRequest = async (id) => {
+    await new Promise((r) => setTimeout(r, 20));
+    store = [rec(0, LANDLORD), { ...rec(2, LANDLORD), txHash: "hash3" }, rec(3, LENDER, { txHash: "hash4" })];
+    return { status: { tag: "Verified" }, expires_at: 9e9 };
+  };
+  const out = await reconcile({ load: () => store, save: (rs) => { store = rs; }, readRequest });
+  eq(out.map((r) => [r.requestId, r.status, r.txHash]), [["1", "verified", null], ["3", "verified", "hash3"], ["4", "verified", "hash4"]], "no lost record, no lost hash");
+  eq(store, out);
+
+  // expired + never verified -> dropped; RPC error -> stays pending
+  store = [p3];
+  await reconcile({ load: () => store, save: (rs) => { store = rs; }, readRequest: async () => ({ status: { tag: "Pending" }, expires_at: 1 }) });
+  eq(store, []);
+  store = [p3];
+  await reconcile({ load: () => store, save: (rs) => { store = rs; }, readRequest: async () => { throw new Error("rpc down"); } });
+  eq(store, [p3]);
 }
 
 console.log(`privacy history OK: ${checks} checks (records, storage, linkage, pre-proof check, timeline)`);

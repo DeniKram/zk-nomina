@@ -190,7 +190,9 @@ export async function verifySnapshots(records, receipts, { depth = 12 } = {}) {
  *   unavailable  the history could not be checked (error, wrong snapshot,
  *                history inconsistent with the chain)
  */
-export function proofGate({ check = null, error = null, badSnapshots = [] } = {}) {
+export function proofGate({ check = null, error = null, badSnapshots = [], dropped = 0, storageError = null } = {}) {
+  if (storageError) return { status: "unavailable", open: false, reason: `your history could not be read from this browser (${storageError.message ?? storageError})` };
+  if (dropped > 0) return { status: "unavailable", open: false, reason: `${dropped} saved history entr${dropped === 1 ? "y is" : "ies are"} unreadable, so earlier disclosures may be missing` };
   if (error) return { status: "unavailable", open: false, reason: error.message ?? String(error) };
   if (badSnapshots.length) return { status: "unavailable", open: false, reason: `saved snapshot does not match the chain for request ${badSnapshots.map((x) => "#" + x).join(", ")}` };
   if (!check) return { status: "unavailable", open: false, reason: "no analysis" };
@@ -206,7 +208,7 @@ export function proofGate({ check = null, error = null, badSnapshots = [] } = {}
  * snapshot verification + pre-proof check + gate. Never throws: any failure
  * becomes gate.status "unavailable" (closed, explicit acknowledgement needed).
  */
-export async function assessBeforeProof({ receipts, me, records, request, k = 5 }) {
+export async function assessBeforeProof({ receipts, me, records, request, k = 5, dropped = 0, storageError = null }) {
   let check = null;
   let error = null;
   let badSnapshots = [];
@@ -216,5 +218,44 @@ export async function assessBeforeProof({ receipts, me, records, request, k = 5 
   } catch (e) {
     error = e;
   }
-  return { check, badSnapshots, gate: proofGate({ check, error, badSnapshots }) };
+  return { check, badSnapshots, gate: proofGate({ check, error, badSnapshots, dropped, storageError }) };
+}
+
+/**
+ * Apply reconciliation results to the CURRENT history: only records that are
+ * still pending with the same request id change; everything else (records
+ * added or verified meanwhile, e.g. by another tab, and their tx hashes) is
+ * kept as is. updates: Map(requestId -> "verified" | "drop").
+ */
+export function applyReconcile(current, updates) {
+  const out = [];
+  for (const r of current) {
+    const u = isPending(r) ? updates.get(r.requestId) : undefined;
+    if (u === "drop") continue;
+    out.push(u === "verified" ? markVerified(r) : r);
+  }
+  return out;
+}
+
+/**
+ * Settle pending records against the chain. Storage-agnostic: `load()` returns
+ * the current records, `save(records)` writes them. The history is RE-READ
+ * after the network calls, so concurrent writes are never overwritten.
+ *   Verified            -> verified
+ *   expired, unverified -> dropped (nothing was disclosed)
+ *   otherwise / error   -> stays pending (counts as disclosed)
+ */
+export async function reconcile({ load, save, readRequest, now = Date.now() / 1000 }) {
+  const pending = load().filter(isPending);
+  const updates = new Map();
+  for (const r of pending) {
+    let req;
+    try { req = await readRequest(r.requestId); } catch { continue; }
+    if ((req?.status?.tag ?? req?.status) === "Verified") updates.set(r.requestId, "verified");
+    else if (req && Number(req.expires_at) < now) updates.set(r.requestId, "drop");
+  }
+  if (!updates.size) return load();
+  const next = applyReconcile(load(), updates);
+  save(next);
+  return next;
 }

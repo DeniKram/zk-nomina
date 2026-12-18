@@ -163,8 +163,8 @@ export async function renderHistory(box, w, receipts, { readRequest = (id) => re
   exp.onclick = () => download(historyBlob(w.publicKey), `zk-nomina-history-${short(w.publicKey, 4)}.json`);
   const clr = h("button", { class: "ghost small" }, "Clear");
   clr.onclick = () => { if (confirm("Delete your privacy history from this browser? Future warnings will not know about these proofs.")) { clearHistory(w.publicKey); renderHistory(box, w, receipts); } };
-  box.replaceChildren(head,
-    bad.length ? h("div", { class: "notice" }, `The saved snapshot of request ${bad.map((x) => "#" + x).join(", ")} does not match the chain. Warnings before new proofs are disabled until you clear the history.`) : null,
+  box.replaceChildren(...[head,
+    bad.length ? h("div", { class: "notice" }, `The saved snapshot of request ${bad.map((x) => "#" + x).join(", ")} does not match the chain. New proofs will ask you to continue without the history check until you clear it.`) : null,
     h("div", { class: "scroll" }, h("table", { class: "slip" },
       h("tr", {}, h("th", {}, "Request"), h("th", {}, "Verifier"), h("th", { style: "text-align:right" }, "Proved ≥"), h("th", {}, "Periods"),
         h("th", { style: "text-align:right" }, "Alone"), h("th", { style: "text-align:right" }, "Same verifier"), h("th", { style: "text-align:right" }, "All verifiers")),
@@ -181,7 +181,7 @@ export async function renderHistory(box, w, receipts, { readRequest = (id) => re
       "Wallets that could have produced every proof up to that row: as one proof alone, as seen by that verifier, and if all your verifiers share notes. ",
       "Each proof is evaluated on the receipt log as it was when you proved it. “Pending” = submitted or about to be, not yet confirmed; it counts as disclosed.",
       dropped ? ` ${dropped} unreadable entr${dropped === 1 ? "y was" : "ies were"} ignored.` : ""),
-    h("div", { class: "row" }, exp, clr));
+    h("div", { class: "row" }, exp, clr)].filter(Boolean));
 }
 
 function requestCard() {

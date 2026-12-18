@@ -78,9 +78,16 @@ try {
     await click(t.p, "Prove without the history check");
     ok(!(await t.disabled()), "broken: acknowledgement enables proving");
     ok(!t.errs.length, `broken: ${t.errs}`);
+
+    // 5. unreadable stored history: fails CLOSED, even though no records remain to warn about
+    t = await open("corrupt");
+    ok(t.state.status === "unavailable" && (await t.disabled()), "corrupt: closed");
+    ok(/unreadable/.test(t.text) && t.buttons.includes("Prove without the history check"), "corrupt: reason + acknowledgement");
+    ok(!/\bnull\b/.test(t.text), "corrupt: no literal null");
+    ok(!t.errs.length, `corrupt: ${t.errs}`);
   }
 } finally {
   await browser.close();
   server.close();
 }
-console.log(`ui OK: ${checks} checks (first proof warn/clear, one recommendation, fail-closed history; 1100px and 390px)`);
+console.log(`ui OK: ${checks} checks (first proof warn/clear, one recommendation, fail-closed history, corrupt storage; 1100px and 390px)`);

@@ -86,8 +86,8 @@ async function render(root, requestId, rerender) {
   // One decision for the prove button. Every closed gate has an explicit
   // acknowledgement below; an analysis error never silently opens it.
   try { await reconcileHistory(w.publicKey, (id) => read("get_request", { request_id: BigInt(id) })); } catch { /* pending stays pending */ }
-  const { records, dropped } = loadHistory(w.publicKey);
-  const { check, gate } = await assessBeforeProof({ receipts, me: w.publicKey, records, request: req });
+  const { records, dropped, storageError } = loadHistory(w.publicKey);
+  const { check, gate } = await assessBeforeProof({ receipts, me: w.publicKey, records, request: req, dropped, storageError });
   const history = privacyCheckCard({ gate, check, records, dropped, req, sym, canProve: a.canProve, onProceed: () => { gate.open = true; proveBtn.disabled = !a.canProve; gateNote.remove(); } });
 
   // ---- prove
