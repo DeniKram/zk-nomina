@@ -1,34 +1,76 @@
-# zk-Nómina — privacy-aware proof of earnings on Stellar
+# zk-Nómina — Prove your income. Know what you reveal.
 
-> Prove you earned enough without revealing how much, who paid you, or which wallet you use.
+> A freelancer paid on Stellar proves *"I earned ≥ X over 3 consecutive months"* in zero knowledge —
+> no amounts, no payers, no wallet — and sees, **before** answering, how much the proof narrows them down.
 
 Built for **Stellar Hacks: Full Orbit** (DoraHacks, December 2026). Testnet only, not audited.
 
+| | |
+|---|---|
+| **Instant demo** (30 s, no wallet) | https://denikram.github.io/zk-nomina/#/demo |
+| **Live app on testnet** (Freighter or in-browser demo account) | https://denikram.github.io/zk-nomina/ |
+| **Check every claim yourself** | `npm ci && npm run judge` — [what it checks](#check-every-claim-yourself) |
+
 ## The problem
 
-Freelancers paid in USDC on Stellar can't show a landlord, bank or visa office a payslip.
-The only "proof" they have is their wallet, and sharing a wallet address exposes their whole
-financial history: every client, every amount, every balance.
+Freelancers paid in stablecoins on Stellar can't show a landlord or a lender a payslip. Sharing a
+wallet address exposes their whole financial history. Zero-knowledge proofs fix the first part, but
+create a second problem nobody warns about:
+
+**Zero knowledge is not anonymity.** Payments are public. Every proof — "≥ 5,100 in Q1", "≥ 5,100 in Q2" —
+is satisfied by some set of wallets on-chain. Each proof alone hides you in a crowd; a verifier who links
+several of them (same applicant, or two verifiers sharing notes) intersects the crowds. In our demo
+dataset four valid proofs, none revealing an amount, shrink the crowd **30 → 12 → 4 → 1**.
 
 ## What zk-Nómina does
 
-1. **Payroll router (Soroban).** An approved payer (a payroll platform or employer) pays through
-   the `nomina` contract. In the same call the contract moves the token **and** records a receipt
-   `leaf = Poseidon(K, amount, period, employer_id, payment_id)` in an on-chain Merkle tree.
-   The receipt is created by the contract from the real transfer: no oracle, no backend signature.
-   Receipts are also kept in an on-chain log (`receipts(from, count)`, 32 per call), so any wallet can rebuild
-   the tree from the contract alone — no indexer, and no dependence on RPC event retention.
-2. **Verifier request.** A verifier (landlord, lender, a DeFi protocol) opens a single-use request
-   on-chain: *"prove ≥ 3,000 USDC earned over periods 100–102"*, bound to a fresh challenge.
-3. **Groth16 proof (Circom).** The freelancer proves in zero knowledge that they hold
-   **3 receipts in 3 consecutive periods** ("three payslips in a row") inside the window,
-   all under their key, summing to ≥ the threshold.
-4. **On-chain verification.** The landlord submits the proof. `nomina` verifies it with Stellar's
-   native BN254 host functions (Protocol 25 "X-Ray") and marks the request `Verified`.
-   **The freelancer's wallet never signs anything in this step**, so the landlord never learns it.
+1. **Payslips that are real transfers.** Approved payers pay through the `nomina` Soroban contract. In the
+   same call the contract moves the token and appends `Poseidon(K, amount, period, payer, id)` to an
+   on-chain Merkle tree. No oracle, no backend.
+2. **A verifier asks one question.** A landlord, lender or another contract opens a single-use request:
+   *"≥ X over 3 consecutive periods in this window"*, bound to a fresh challenge.
+3. **The freelancer proves it in the browser.** Groth16 (Circom, 11,021 constraints, ~1.5 s); a one-time
+   relayer submits it, so the freelancer's wallet never appears. Stellar verifies it on-chain with the
+   Protocol 25 BN254 host functions (37.9 M CPU, 9.5 % of the limit) and marks the request `Verified`.
+4. **…but first, the privacy check.** The app rebuilds the public receipt log, counts the wallets that
+   could produce the same proof, intersects them with the proofs you already gave (kept only in your
+   browser), and if fewer than 5 wallets remain it stops you: *Request a lower threshold* (a rounded number
+   to ask for), *Prove anyway*, or *Cancel*. It never changes the verifier's request.
 
-The landlord learns one bit: *the condition holds*. Not the amounts, not the employers,
-not the wallet, not which receipts were used.
+## The finding, on real testnet data
+
+Two proofs to the same verifier on the public demo contract (requests
+[#3](https://stellar.expert/explorer/testnet/tx/baa872ce880867772e44962312a0fd90c6752882daef356426260956242a6bbf) and
+[#4](https://stellar.expert/explorer/testnet/tx/22df19acc3877079dfc749d7fa2ce7b5309498b822f3d61b220c8dcef393c8de)).
+Before #4, a per-request analyzer said *"ask for ≤ 2,900 XLM to hide among ≥ 5 wallets"*.
+
+| Threshold for #4 | Wallets that could prove #4 alone | …and also #3 (what this verifier can link) |
+|---:|---:|---:|
+| 3,600 XLM (asked) | 3 | 3 |
+| 2,900 XLM (per-request advice) | 5 | **4 — false safety** |
+| 1,900 XLM (intersection-aware advice) | 6 | **5** |
+
+The per-request advice looks safe and isn't. zk-Nómina's analyzer accounts for what the verifier already
+knows and recommends 1,900. `npm run judge` recomputes this table from the contract's own receipt log.
+
+## Check every claim yourself
+
+`npm run judge` runs everything below and prints PASS / FAIL / SKIP per line (`--offline` skips the testnet part,
+`--quick` skips the slow suites). Requirements: Node 20+, Rust for the contract tests, Chrome/Chromium for the UI
+tests (set `CHROME_PATH` if it isn't found).
+
+| Claim | How it is checked |
+|---|---|
+| The circuit, proving key and verification key are exactly the pinned ones | SHA-256 manifest of every artifact and of the circuit sources (`artifacts/manifest.json`) |
+| The circuit rejects cheating: someone else's receipts, wrong secret, two receipts in one period, non-consecutive or reversed periods, a receipt counted twice, out-of-window, below threshold, forged amount, amount ≥ 2^64, a nullifier for another verifier or challenge, a non-binary Merkle path | 2 accept + 13 reject cases with real witnesses (`scripts/test-circuit.mjs`) |
+| A receipt is created only by a real transfer; proofs verify on-chain; replay and cross-request use are rejected | 20 Soroban tests incl. a real Groth16 proof (`contracts/nomina/src/test`) |
+| A wallet can rebuild the tree from the contract alone | Offline pipeline test; online: judge rebuilds the live receipt log and compares with `root()` |
+| The deployed contract is this code | judge hashes the on-chain Wasm and compares with `web/public/deployment.json` |
+| Proofs from the live site were verified on-chain | judge reads `get_request` for requests #2–#5 (`evidence/live-demo.json`); explorer links above |
+| The intersection math is right (states, snapshots, recommendations) | 513 checks incl. brute-force comparisons and a real proof on the demo data (`scripts/test-privacy.mjs`) |
+| The warning never deadlocks and never fails open; history survives two tabs and corrupt storage | 78 history checks + 80 browser checks at 1100 / 390 px (`scripts/test-history.mjs`, `scripts/test-ui.mjs`) |
+| The demo story is what the page shows | judge recomputes 30→12→4→1 and, with the analyzer's thresholds, 30→12→5→5 |
+| The real-chain experiment above | judge recomputes it from the live receipt log at the recorded snapshots (79 and 98 receipts) |
 
 ## Status
 
@@ -42,7 +84,10 @@ not the wallet, not which receipts were used.
 | Poseidon compatibility Circom ↔ JS ↔ Soroban (52 vectors, arities 1/2/3/5, edge values) | ✅ passing |
 | Real proof generated off-chain and verified by the contract (test) | ✅ passing |
 | Web app `web/` (freelancer / verifier / for contracts), Freighter or demo account, browser proving | ✅ live on GitHub Pages, proving tested in Chrome (1.3 s) |
-| Privacy Risk Analyzer (exact statement-B anonymity sets, k-safe threshold) | ✅ `scripts/lib/analyzer.mjs`, tested |
+| Privacy Risk Analyzer (exact statement-B anonymity sets) | ✅ `scripts/lib/analyzer.mjs`, tested |
+| Intersection analyzer + instant Disclosure Simulator (4 observer models, synthetic data) | ✅ `scripts/lib/privacy/`, `#/demo`, 513 checks |
+| Privacy History + pre-proof warning on real proofs (snapshots, fail-closed, recovery) | ✅ `scripts/lib/privacy/history.mjs`, 78 + 80 browser checks, live on testnet |
+| One-command verification | ✅ `npm run judge` |
 
 ### Measured costs (Soroban test env, `cost_estimate`)
 
@@ -69,8 +114,10 @@ not the wallet, not which receipts were used.
 ### Honest limitations
 
 - **Transfers are public.** Hiding is from the *verifier*, not from chain observers. If very few
-  wallets satisfy a condition, a verifier who scans the chain could guess. This is exactly what the
-  planned **Privacy Risk Analyzer** measures (anonymity set per threshold) before you share a proof.
+  wallets satisfy a condition — or the intersection of several proofs — a verifier who scans the chain
+  can narrow you down. The analyzer **measures and warns**; it does not hide the payments. The real fix is
+  confidential amounts (future work). Its anonymity-set numbers assume a uniform prior
+  ([docs/privacy-model.md](docs/privacy-model.md)); it cannot see proofs made from another device.
 - **Trusted setup is local / dev only.** Production needs a public Powers of Tau + multi-party phase 2.
 - **"Approved payer" is a trust assumption.** A payer paying itself in circles could inflate receipts,
   so the product claim is *verified payroll receipts from approved payers*, not "income".
@@ -114,15 +161,22 @@ web/                     static web app (src/lib: config, stellar, wallet, zk, d
 `.github/workflows/pages.yml`. It talks only to Stellar's public RPC, friendbot and the user's
 Freighter wallet, and imports the same `scripts/lib` modules the tests cover.
 
+- **Instant demo** (`#/demo`) — the Disclosure Simulator on synthetic data: four quarterly proofs to a
+  landlord and a lender, four observer models (unlinked baseline, same verifier, colluding, hypothetical
+  app-scoped nullifier), a pre-proof warning at every step and a live 72-wallet grid. No wallet, no network.
 - **Freelancer** — create the secret in the browser, register `K`, run a demo payroll (three bot
   payers pay you in three consecutive 60-second "months", plus a crowd of other demo freelancers).
 - **Prove** (`#/prove/<id>`) — see the request, the receipts that would be used, the **Privacy Risk
-  Analyzer** (how many wallets on-chain could satisfy exactly this statement, and the highest threshold
-  that keeps you among ≥ 5), then prove in the browser and submit through a **one-time relayer
+  Analyzer** (how many wallets on-chain could satisfy exactly this statement) and the **privacy check with
+  your earlier proofs** (same verifier / all verifiers; below 5 wallets the prove button waits for *Request
+  lower*, *Prove anyway* or *Cancel*), then prove in the browser and submit through a **one-time relayer
   account**, so the freelancer's wallet never appears in the verification transaction.
 - **Verifier** — open a request with Freighter or an in-browser demo account, share the link, watch
   it turn `Verified`.
-- **For contracts** — a Verified request is plain contract state another Soroban contract can read.
+- **For contracts** — a Verified request is plain contract state another Soroban contract can read; the
+  page shows a lender sketch and a table of what it does and does not guarantee.
+- **Privacy history** (on the Freelancer page) — what each verifier learned from you, alone / same verifier /
+  all verifiers, with Export and Clear. Stored only in this browser.
 
 The public demo instance is deployed with `open_payers = true` (payers self-register, native testnet
 XLM as demo currency) by `npm run demo:deploy`; production deployments use `open_payers = false`
@@ -150,7 +204,9 @@ Linux, macOS or WSL2. Requires Node 20+, Rust (stable), and for deployment the
 
 ```bash
 npm ci
-npm test                   # artifact hashes, circuit cases, client pipeline, analyzer, 20 contract tests
+npm run judge              # every claim, offline + live testnet (see above)
+npm test                   # artifact hashes, circuit, client, analyzer, privacy, history, 20 contract tests
+npm run test:ui            # browser regressions (needs Chrome)
 npm run build:contract     # stellar contract build -> target/wasm32v1-none/release/nomina.wasm
 npm run testnet:e2e        # full scenario on testnet (~4 min), tx hashes -> evidence/
 ```

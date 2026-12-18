@@ -1,0 +1,22 @@
+{
+  "note": "Public demo contract used by the web app. Requests below were answered from the live site (browser proving, one-time relayer) and independently verified by the reviewer (ChatGPT): status, Merkle root vs transaction XDR, leafCount. Checked by `npm run judge`.",
+  "contractId": "CAUZTSJKJX45TT4NG6UXLW7YNM3J3VIKRK5SG2O6AEGJCAH5VYQB3EEA",
+  "verifiedRequests": [
+    { "id": 2, "tx": "5e7c42428b322565be8fd77f2cb34bf9eeb8eca93dfb799b157ca019341d1223", "what": "live site after PRs #6-#8" },
+    { "id": 3, "tx": "baa872ce880867772e44962312a0fd90c6752882daef356426260956242a6bbf", "what": "Privacy History run, first proof to verifier #2", "leafCount": 79 },
+    { "id": 4, "tx": "22df19acc3877079dfc749d7fa2ce7b5309498b822f3d61b220c8dcef393c8de", "what": "second proof to the same verifier, other window", "leafCount": 98 },
+    { "id": 5, "tx": "f999af15a5b3b085d63936e879d4bb707155d9ee054605845d73c4a09401ff88", "what": "first proof with empty history and 3 candidates (Prove anyway)", "leafCount": 117 }
+  ],
+  "experiment": {
+    "title": "A per-request analyzer gives false safety; the intersection analyzer does not",
+    "earlier": { "request": 3, "leafCount": 79 },
+    "later": { "request": 4, "leafCount": 98 },
+    "unit": "XLM",
+    "expected": [
+      { "threshold": 3600, "alone": 3, "linked": 3 },
+      { "threshold": 2900, "alone": 5, "linked": 4 },
+      { "threshold": 1900, "alone": 6, "linked": 5 }
+    ],
+    "story": "Before request #4 the old per-request tip said 'ask for <= 2,900 XLM to hide among >= 5'. Linked with the earlier proof #3 to the same verifier, 2,900 leaves only 4 wallets. The intersection analyzer recommends 1,900 (5 wallets)."
+  }
+}
