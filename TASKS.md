@@ -36,3 +36,5 @@ Deadline: **2026-12-29 20:00 UTC** (21:00 Barcelona). Only work done during the 
 - ☐ `[claude]` PR v2-3: local history (root + leaf count) + pre-proof warning (lower / proceed / cancel)
 - ☐ `[gpt]` Review math of each PR; README threat model
 - ☐ `[claude]` Polish; `[denis]` video; extend_ttl before submission
+
+- [x] v2-3 Privacy History: local record per proof (root + leafCount), pre-proof check (this verifier / all verifiers), warning with Request lower / Prove anyway / Cancel, history table on Freelancer tab (`scripts/lib/privacy/history.mjs`, `npm run test:history`)
