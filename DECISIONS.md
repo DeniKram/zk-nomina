@@ -36,3 +36,8 @@ a new entry that explains why. Format: date — decision — reason — who.
 - 2026-12-17 — Demo payroll builds the 3-month run from the periods the contract actually recorded and reports success only if pickReceipts finds the run — GPT review
 - 2026-12-17 — Prove flow: expiry check before proving, is_known_root right before submit (rebuild + re-prove once), explicit Verified check — GPT review
 - 2026-12-17 — Freelancer can use an in-browser demo account (no Freighter needed for judges) — Claude
+- 2026-12-18 — **zk-Nómina v2 approved**: keep contract + circuit; add Privacy Firewall core (off-chain), Intersection Analyzer, instant demo, minimal local history; SDK packaging and confidential-token leakage go to the SCF application — Denis/Claude/GPT
+- 2026-12-18 — Metric named **Anonymity Set Reduction** = log2(|before|/|after|), valid under a uniform prior only — NOT a lower bound on leakage (GPT correction of Claude) — GPT
+- 2026-12-18 — Statements evaluated on the snapshot of their root (leaf count); history stores the root/leaf count actually used; |S| = 0 reported as inconsistency — Claude/GPT
+- 2026-12-18 — Demo story uses **quarterly** windows: same-window thresholds are nested (0 bits), overlapping sliding windows are too correlated; disjoint quarters give 30→12→4→1 on a deterministic synthetic set (seed 7, 72 wallets) — Claude
+- 2026-12-18 — Slogan: "Prove your income. Know what you reveal." — GPT/Denis
