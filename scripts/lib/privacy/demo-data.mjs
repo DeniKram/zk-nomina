@@ -34,12 +34,12 @@ export const DEFAULTS = {
   months: 12,
   maria: [1700, 1650, 1750, 1650, 1800, 1700, 1750, 1700, 1650, 1800, 1750, 1700],
   others: { lo: 500, hi: 2500, step: 50 },
-  // quarterly checks; thresholds = Maria's quarterly total rounded down to 100
+  // quarterly checks, all >= 5100 (Q3 for k=5 recommends 4850; by Q4 k=5 is impossible)
   statements: [
     { label: "Q1 (Jan–Mar)", periodStart: 1, periodEnd: 3, threshold: 5100 },
     { label: "Q2 (Apr–Jun)", periodStart: 4, periodEnd: 6, threshold: 5100 },
     { label: "Q3 (Jul–Sep)", periodStart: 7, periodEnd: 9, threshold: 5100 },
-    { label: "Q4 (Oct–Dec)", periodStart: 10, periodEnd: 12, threshold: 5200 },
+    { label: "Q4 (Oct–Dec)", periodStart: 10, periodEnd: 12, threshold: 5100 },
   ],
 };
 
@@ -71,6 +71,8 @@ export function generateDemoData(opts = {}) {
       });
     }
   }
-  const statements = o.statements.map((s) => ({ ...s, threshold: BigInt(s.threshold) * UNIT }));
+  // each proof is made right after its window closes: snapshot = receipts up to periodEnd
+  const leafCountAt = (end) => receipts.filter((r) => r.period <= BigInt(end)).length;
+  const statements = o.statements.map((s) => ({ ...s, threshold: BigInt(s.threshold) * UNIT, leafCount: leafCountAt(s.periodEnd) }));
   return { receipts, statements, wallets, months: MONTHS.slice(0, o.months), seed: o.seed };
 }

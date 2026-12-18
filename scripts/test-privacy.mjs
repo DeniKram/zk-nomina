@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import * as snarkjs from "snarkjs";
 import { analyzeSequence, candidates, intersect, recommendThreshold, riskLevel, setReduction } from "./lib/privacy/sets.mjs";
-import { assessDisclosure, disclosureTable, scoresFor, snapshot, statementSet, universeOf } from "./lib/privacy/nomina.mjs";
+import { STATES, assessDisclosure, disclosureTable, scoresFor, snapshot, statementSet, universeOf } from "./lib/privacy/nomina.mjs";
 import { DEFAULTS, MARIA, UNIT, generateDemoData } from "./lib/privacy/demo-data.mjs";
 import { getPoseidon } from "./lib/poseidon.mjs";
 import { MerkleTree } from "./lib/tree.mjs";
@@ -130,6 +130,45 @@ const demo = generateDemoData();
   const fake = { ...q1, threshold: 99_999n * UNIT };
   const bad = assessDisclosure(demo.receipts, MARIA, [fake], q2);
   ok(!bad.consistent && bad.risk.level === "inconsistent");
+}
+
+// ------------------------------------------------------------- PR #6 review regressions
+{
+  const [q1, q2, q3, q4] = demo.statements;
+  const throwsT = (fn, T, msg) => { let e = null; try { fn(); } catch (x) { e = x; } ok(e instanceof T, msg); };
+
+  // 1. history excludes the prover (Maria's Q1 total is exactly 5100) -> no advice at all
+  const q1Hi = { ...q1, threshold: 5101n * UNIT };
+  const x = assessDisclosure(demo.receipts, MARIA, [q1Hi], q2);
+  eq(x.state, STATES.INCONSISTENT_HISTORY);
+  ok(!x.consistent && x.combinedBefore > 0, "nonempty intersection, but without Maria");
+  eq([x.recommended, x.combinedAtRecommended, x.dangerous, x.combinedReduction], [null, null, null, null]);
+  eq(x.risk.level, "inconsistent");
+
+  // 2. valid history, unprovable request -> cannot-prove, but a lower threshold is still offered
+  const y = assessDisclosure(demo.receipts, MARIA, [q1], { ...q2, threshold: 99_999n * UNIT });
+  eq(y.state, STATES.CANNOT_PROVE);
+  ok(y.consistent && !y.canProve && y.risk === null && y.dangerous === null, "no risk verdict for a proof that cannot exist");
+  ok(y.recommended !== null && y.recommended <= y.myScore && y.combinedAtRecommended >= 5, "lower-threshold advice preserved");
+
+  // 3. k must be a positive safe integer
+  for (const k of [0, -1, 1.5, NaN, Infinity, "5", 5n, 2 ** 53]) throwsT(() => assessDisclosure(demo.receipts, MARIA, [], q1, { k }), RangeError, `k=${String(k)} rejected`);
+
+  // 4. past disclosures need their snapshot
+  const { leafCount: _drop, ...q1NoSnap } = q1;
+  throwsT(() => assessDisclosure(demo.receipts, MARIA, [q1NoSnap], q2), TypeError, "missing leafCount rejected");
+  throwsT(() => assessDisclosure(demo.receipts, MARIA, [{ ...q1, leafCount: null }], q2), TypeError, "null leafCount rejected");
+  throwsT(() => assessDisclosure(demo.receipts, MARIA, [{ ...q1, leafCount: -1 }], q2), TypeError, "negative leafCount rejected");
+  eq(assessDisclosure(demo.receipts, MARIA, [{ ...q1, leafCount: BigInt(q1.leafCount) }], q2).state, STATES.OK, "bigint leafCount ok");
+  ok(demo.statements.every((s, i) => s.leafCount === 72 * 3 * (i + 1)), "demo snapshots: proof right after each quarter");
+
+  // 9. the educational moment: Q3 can still keep k=5 at 4850, Q4 cannot
+  const a3 = assessDisclosure(demo.receipts, MARIA, [q1, q2], q3, { k: 5 });
+  eq([a3.state, a3.combinedBefore, a3.combinedAfter], [STATES.OK, 12, 4]);
+  ok(a3.dangerous, "Q3 >= 5100 leaves 4 < k");
+  eq(a3.recommended, 4850n * UNIT, "recommended 4850 for k=5");
+  ok(a3.combinedAtRecommended >= 5, "and it keeps >= 5 candidates");
+  eq(assessDisclosure(demo.receipts, MARIA, [q1, q2, q3], q4, { k: 5 }).recommended, null, "by Q4 k=5 is impossible");
 }
 
 // assessDisclosure recommendation == brute force on the combined set

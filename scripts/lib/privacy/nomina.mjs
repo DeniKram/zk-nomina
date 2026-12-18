@@ -41,43 +41,75 @@ export function universeOf(receipts, leafCount) {
   return new Set(snapshot(receipts, leafCount).map((r) => r.recipient));
 }
 
+/** Assessment states (see assessDisclosure). */
+export const STATES = Object.freeze({
+  OK: "ok", //                       history consistent, request provable
+  CANNOT_PROVE: "cannot-prove", //   history consistent, prover is below the request
+  INCONSISTENT_HISTORY: "inconsistent-history", // past disclosures exclude the prover
+});
+
+function checkK(k) {
+  if (!Number.isSafeInteger(k) || k < 1) throw new RangeError(`k must be a positive safe integer, got ${k}`);
+}
+
+function checkLeafCount(lc, what) {
+  const ok = (typeof lc === "bigint" && lc >= 0n) || (Number.isSafeInteger(lc) && lc >= 0);
+  if (!ok) throw new TypeError(`${what}: leafCount (root snapshot) is required for a past disclosure`);
+}
+
 /**
  * Assess a NEW request given the prover's past disclosures that the same
- * observer can link to them.
+ * observer can link to them (same underlying wallet, linked off-chain).
  *
- * history: [{ threshold, periodStart, periodEnd, leafCount }] (successful proofs)
- * request: { threshold, periodStart, periodEnd } (evaluated on the current log)
- * Returns sizes, Anonymity Set Reduction (uniform prior), a recommended
- * threshold that keeps the COMBINED set >= k, and a consistency flag.
+ * history: [{ threshold, periodStart, periodEnd, leafCount }] — successful
+ *          proofs; leafCount (the root's snapshot) is REQUIRED.
+ * request: { threshold, periodStart, periodEnd, leafCount? } — evaluated on
+ *          `leafCount` if given, else on the current log.
+ *
+ * state:
+ *   ok                    risk/dangerous describe the combined set after proving
+ *   cannot-prove          prover is below the requested threshold; risk is null,
+ *                         a lower `recommended` threshold may still be offered
+ *   inconsistent-history  the history excludes the prover: no risk, no advice
+ *
+ * PRIVATE: `recommended` can equal the prover's exact income (min(myScore,
+ * k-th score)). Show it to the prover only; never send it to the verifier.
  */
 export function assessDisclosure(receipts, me, history, request, { k = 5 } = {}) {
-  const universe = universeOf(receipts);
+  checkK(k);
+  history.forEach((h, i) => checkLeafCount(h.leafCount, `history[${i}]`));
+  if (request.leafCount !== undefined && request.leafCount !== null) checkLeafCount(request.leafCount, "request");
+
+  const universe = universeOf(receipts, request.leafCount);
   const pastSets = history.map((h) => statementSet(receipts, h));
   const before = intersect(pastSets, universe);
   const scores = scoresFor(receipts, request);
   const myScore = scores.get(me) ?? null;
   const individual = candidates(scores, request.threshold);
   const after = intersect([before, individual]);
+  const canProve = myScore !== null && myScore >= BigInt(request.threshold);
 
-  const consistent = before.has(me) && (myScore === null || myScore < BigInt(request.threshold) || after.has(me));
-  const recommended = recommendThreshold(scores, { k, cap: myScore, within: before });
+  const state = !before.has(me) ? STATES.INCONSISTENT_HISTORY : canProve ? STATES.OK : STATES.CANNOT_PROVE;
+  const advise = state !== STATES.INCONSISTENT_HISTORY;
+  const recommended = advise ? recommendThreshold(scores, { k, cap: myScore, within: before }) : null;
   const combinedAtRecommended = recommended === null ? null : intersect([before, candidates(scores, recommended)]).size;
 
   return {
+    state,
+    consistent: state !== STATES.INCONSISTENT_HISTORY,
+    canProve,
     universe: universe.size,
-    canProve: myScore !== null && myScore >= BigInt(request.threshold),
     myScore,
     individual: individual.size,
     combinedBefore: before.size,
     combinedAfter: after.size,
     individualReduction: setReduction(universe.size, individual.size),
-    combinedReduction: setReduction(before.size, after.size),
-    risk: riskLevel(consistent ? after.size : 0),
-    dangerous: after.size < k,
+    combinedReduction: state === STATES.OK ? setReduction(before.size, after.size) : null,
+    risk: state === STATES.OK ? riskLevel(after.size) : state === STATES.INCONSISTENT_HISTORY ? riskLevel(0) : null,
+    dangerous: state === STATES.OK ? after.size < k : null,
     k,
     recommended,
     combinedAtRecommended,
-    consistent,
   };
 }
 

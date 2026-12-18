@@ -32,6 +32,10 @@ Linked disclosures: `S = S_1 ∩ … ∩ S_m`. The real prover is in every `S_i`
 **`|S| = 0` is reported as an inconsistency** (incomplete history, wrong snapshot or wrong linkage assumption),
 never as "infinitely identifying".
 
+**Linkage** here means the observer knows the statements were proven from the **same underlying wallet**
+(e.g. the same applicant, or verifiers who share notes). In the current circuit the nullifier is per request,
+so proofs are not linkable cryptographically; the link always comes from outside the protocol.
+
 ## Metric: Anonymity Set Reduction
 
 ASR = log2(|S_before| / |S_after|)
@@ -51,10 +55,27 @@ t* = min(myScore, k-th largest score_W(w) for w ∈ B)
 (`null` if fewer than `k` wallets of `B` have any score). The verifier sets the threshold, so the prover's
 options are: ask for a lower threshold, proceed anyway, or decline. The app never changes a request.
 
+`t*` is **private**: it can equal the prover's exact income (when `myScore` is the minimum). It is shown to
+the prover only and never sent to the verifier automatically.
+
+`assessDisclosure` returns an explicit `state`:
+
+| state | meaning | risk / advice |
+|---|---|---|
+| `ok` | history consistent, request provable | risk of the combined set after proving; `t*` |
+| `cannot-prove` | history consistent, prover is below the request | no risk verdict; `t*` still offered |
+| `inconsistent-history` | past disclosures exclude the prover | no risk, no `t*` (the history is wrong) |
+
+Every past disclosure must carry its snapshot (`leafCount` of the root it was proven against); a missing
+snapshot is an error, never silently replaced by the current log. `k` must be a positive integer.
+
 ## Same window, different thresholds
 
 For one window and one snapshot, `S(≥5000) ⊆ S(≥4000)`: the intersection equals the strictest statement and
-looser ones add 0 bits. Leakage through intersection needs **different windows** — the demo uses quarters.
+looser ones add 0 bits. Leakage through intersection needs **non-nested** candidate sets. Different windows
+are sufficient but not necessary: different snapshots (new receipts between proofs) can also produce them.
+The demo uses disjoint quarters: across 200 seeds with ≥20 candidates per statement, quarterly windows
+reached a single candidate 41 times out of 107, sliding windows twice (independent check by ChatGPT).
 
 ## Limits
 
@@ -75,7 +96,9 @@ volatile. Her landlord checks every quarter:
 | Q1 ≥ 5,100 | 30 | 30 | 1.26 |
 | Q2 ≥ 5,100 | 26 | 12 | 1.32 |
 | Q3 ≥ 5,100 | 22 | 4 | 1.58 |
-| Q4 ≥ 5,200 | 24 | **1 (Maria)** | 2.00 |
+| Q4 ≥ 5,100 | 24 | **1 (Maria)** | 2.00 |
 
 Every proof alone hides Maria among 22–30 wallets; together they identify her (6.17 bits in total).
+The teaching moment is Q3: with k = 5 the analyzer recommends **≥ 4,850** (keeps ≥ 5 linked candidates)
+instead of 5,100 (leaves 4). By Q4, k = 5 is already impossible under that history.
 `scripts/test-privacy.mjs` asserts these numbers and generates a real Groth16 proof on this dataset.
