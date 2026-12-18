@@ -8,7 +8,7 @@
 // `leafCount` receipts. The receipt log is append-only, so the observer can
 // evaluate every past statement on exactly the data that existed then.
 import { pickReceipts } from "../witness.mjs";
-import { analyzeSequence, candidates, intersect, recommendThreshold, riskLevel, setReduction } from "./sets.mjs";
+import { analyzeSequence, candidates, checkK, intersect, recommendThreshold, riskLevel, setReduction } from "./sets.mjs";
 
 /** Receipts visible under a root with `leafCount` leaves (all if undefined). */
 export function snapshot(receipts, leafCount) {
@@ -48,13 +48,17 @@ export const STATES = Object.freeze({
   INCONSISTENT_HISTORY: "inconsistent-history", // past disclosures exclude the prover
 });
 
-function checkK(k) {
-  if (!Number.isSafeInteger(k) || k < 1) throw new RangeError(`k must be a positive safe integer, got ${k}`);
-}
-
-function checkLeafCount(lc, what) {
+/**
+ * A snapshot must exist and lie inside the loaded log: a leafCount beyond the
+ * receipts we have means the log is incomplete, and evaluating against it
+ * would silently understate the candidate set.
+ */
+function checkLeafCount(lc, what, receipts) {
   const ok = (typeof lc === "bigint" && lc >= 0n) || (Number.isSafeInteger(lc) && lc >= 0);
   if (!ok) throw new TypeError(`${what}: leafCount (root snapshot) is required for a past disclosure`);
+  if (BigInt(lc) > BigInt(receipts.length)) {
+    throw new RangeError(`${what}: leafCount ${lc} exceeds the ${receipts.length} receipts loaded — the receipt log is incomplete`);
+  }
 }
 
 /**
@@ -77,8 +81,8 @@ function checkLeafCount(lc, what) {
  */
 export function assessDisclosure(receipts, me, history, request, { k = 5 } = {}) {
   checkK(k);
-  history.forEach((h, i) => checkLeafCount(h.leafCount, `history[${i}]`));
-  if (request.leafCount !== undefined && request.leafCount !== null) checkLeafCount(request.leafCount, "request");
+  history.forEach((h, i) => checkLeafCount(h.leafCount, `history[${i}]`, receipts));
+  if (request.leafCount !== undefined && request.leafCount !== null) checkLeafCount(request.leafCount, "request", receipts);
 
   const universe = universeOf(receipts, request.leafCount);
   const pastSets = history.map((h) => statementSet(receipts, h));
@@ -89,7 +93,8 @@ export function assessDisclosure(receipts, me, history, request, { k = 5 } = {})
   const after = intersect([before, individual]);
   const canProve = myScore !== null && myScore >= BigInt(request.threshold);
 
-  const state = !before.has(me) ? STATES.INCONSISTENT_HISTORY : canProve ? STATES.OK : STATES.CANNOT_PROVE;
+  // no history => nothing to contradict (a new user with no receipts simply cannot prove)
+  const state = history.length > 0 && !before.has(me) ? STATES.INCONSISTENT_HISTORY : canProve ? STATES.OK : STATES.CANNOT_PROVE;
   const advise = state !== STATES.INCONSISTENT_HISTORY;
   const recommended = advise ? recommendThreshold(scores, { k, cap: myScore, within: before }) : null;
   const combinedAtRecommended = recommended === null ? null : intersect([before, candidates(scores, recommended)]).size;
@@ -113,8 +118,12 @@ export function assessDisclosure(receipts, me, history, request, { k = 5 } = {})
   };
 }
 
-/** Step-by-step table for a list of linked statements (simulator / demo). */
+/**
+ * Step-by-step table for a list of linked past disclosures. Each statement
+ * needs its snapshot (leafCount), as in assessDisclosure.
+ */
 export function disclosureTable(receipts, statements) {
+  statements.forEach((s, i) => checkLeafCount(s.leafCount, `statements[${i}]`, receipts));
   const universe = universeOf(receipts);
   const sets = statements.map((s) => statementSet(receipts, s));
   return { universe: universe.size, ...analyzeSequence(sets, universe) };
