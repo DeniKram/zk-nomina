@@ -58,8 +58,8 @@ console.log(C.b("Cryptography and contract (offline)"));
 run("Pinned Groth16 artifacts match their SHA-256 manifest (circuit income-v2-b)", "node", ["scripts/fetch-artifacts.mjs", "--verify"], { summary: /OK|verified/ });
 run("Circuit accepts 2 valid statements and rejects 13 kinds of cheating", "node", ["scripts/test-circuit.mjs"], { summary: /cases|OK|passed/ });
 run("Wallet pipeline: on-chain receipts → Merkle tree → proof verified with the pinned VK", "node", ["scripts/test-client.mjs"]);
-if (QUICK) record("Soroban contract: router, tree, Groth16 verifier, requests (20 tests)", "SKIP", "--quick");
-else run("Soroban contract: router, tree, Groth16 verifier, requests (20 tests)", "cargo", ["test", "--quiet"], { summary: /test result/ });
+if (QUICK) record("Soroban contract: router, tree, Groth16 verifier, requests, storage keys (21 tests)", "SKIP", "--quick");
+else run("Soroban contract: router, tree, Groth16 verifier, requests, storage keys (21 tests)", "cargo", ["test", "--quiet"], { summary: /test result/ });
 
 console.log(C.b("\nPrivacy analysis (offline)"));
 run("Single-request analyzer: exact anonymity sets for the proven statement", "node", ["scripts/test-analyzer.mjs"]);
@@ -109,6 +109,26 @@ if (OFFLINE) {
     const h = crypto.createHash("sha256").update(wasm).digest("hex");
     must(h === deployment.wasmSha256, `on-chain ${h} ≠ ${deployment.wasmSha256}`);
     return `sha256 ${h.slice(0, 16)}…, circuit ${deployment.circuit}`;
+  });
+
+  await step("Public demo entries are live (not archived): instance, Wasm, receipt pages, evidence requests", async () => {
+    const sdkAll = await import("@stellar/stellar-sdk");
+    const k = await import("./keep-alive.mjs");
+    const keys = [
+      ["instance", k.instanceKey(sdkAll, deployment.contractId)],
+      ["wasm", k.codeKey(sdkAll, deployment.wasmSha256)],
+      ...[0, 1, 2, 3].map((p) => [`page ${p}`, k.persistentKey(sdkAll, deployment.contractId, k.dataKeyScVal(sdkAll.xdr, "ReceiptPage", p))]),
+      ...evidence.verifiedRequests.map((v) => [`request #${v.id}`, k.persistentKey(sdkAll, deployment.contractId, k.dataKeyScVal(sdkAll.xdr, "Request", v.id))]),
+    ];
+    const latest = (await server.getLatestLedger()).sequence;
+    const res = await server.getLedgerEntries(...keys.map(([, key]) => key));
+    const live = new Map(res.entries.map((e) => [e.key.toXdr("base64"), e.liveUntilLedgerSeq]));
+    const rows = keys.map(([label, key]) => [label, live.get(key.toXdr("base64"))]).filter(([, l]) => l !== undefined);
+    const dead = rows.filter(([, l]) => l < latest).map(([label]) => label);
+    must(rows.some(([label]) => label === "instance"), "contract instance not found");
+    must(!dead.length, `archived: ${dead.join(", ")} — run npm run testnet:keep-alive`);
+    const min = Math.min(...rows.map(([, l]) => l));
+    return `${rows.length} entries, all live until ≥ ledger ${min} (~${new Date(Date.now() + (min - latest) * 5000).toISOString().slice(0, 10)})`;
   });
 
   let receipts = null;

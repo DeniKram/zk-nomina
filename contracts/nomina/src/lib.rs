@@ -8,8 +8,8 @@
 //!    in an on-chain Merkle tree. No oracle, no backend signature.
 //! 3. A verifier (landlord) opens a single-use `create_request`
 //!    ("earned >= X in periods [a, b]").
-//! 4. Recipient proves it off-chain (Groth16, circuits/income.circom) and hands the
-//!    proof to the verifier, who calls `submit_proof`. The recipient's wallet never
+//! 4. Recipient proves it off-chain (Groth16, circuits/income.circom); anyone can call
+//!    `submit_proof` (the web app uses a one-time relayer, the e2e script the verifier). The recipient's wallet never
 //!    signs anything here, so the verifier never learns it.
 mod errors;
 mod events;

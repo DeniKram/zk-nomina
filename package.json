@@ -5,7 +5,7 @@
   "description": "Privacy-aware proof of earnings on Stellar (Groth16 + Soroban)",
   "type": "module",
   "scripts": {
-    "test": "npm run artifacts:verify && npm run test:circuit && npm run test:client && npm run test:analyzer && npm run test:privacy && npm run test:history && npm run test:contract",
+    "test": "npm run artifacts:verify && npm run test:circuit && npm run test:client && npm run test:analyzer && npm run test:privacy && npm run test:history && node scripts/test-keep-alive.mjs && npm run test:contract",
     "test:circuit": "node scripts/test-circuit.mjs",
     "test:client": "node scripts/test-client.mjs",
     "test:contract": "cargo test -- --nocapture",
@@ -26,7 +26,8 @@
     "test:privacy": "node scripts/test-privacy.mjs",
     "test:history": "node scripts/test-history.mjs",
     "test:ui": "node scripts/test-ui.mjs",
-    "judge": "node scripts/judge.mjs"
+    "judge": "node scripts/judge.mjs",
+    "testnet:keep-alive": "node scripts/keep-alive.mjs"
   },
   "license": "MIT",
   "dependencies": {
