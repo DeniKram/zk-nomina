@@ -250,7 +250,23 @@ changes the deployed VK and is a maintainer decision recorded in `DECISIONS.md`.
 
 ## How to run
 
-Linux, macOS or WSL2. Requires Node.js 22.12+, Rust (stable), and for deployment the
+**Fastest:** the live site needs nothing installed: https://denikram.github.io/zk-nomina/ (instant demo at `#/demo`).
+
+**Run the demo locally (one command after install):**
+
+```bash
+git clone https://github.com/DeniKram/zk-nomina && cd zk-nomina
+npm ci
+npm run web:dev            # http://localhost:5173 — the same site, talking to the public testnet contract
+```
+
+No environment variables and no secrets are needed: the site reads the deployed contract from
+`web/public/deployment.json` and uses an in-browser demo account (friendbot) if you have no wallet.
+Optional variables, only for the maintenance scripts: `RPC_URL` (testnet RPC, has a default),
+`SECRET` (testnet account to pay for `testnet:keep-alive`; friendbot otherwise), `FRESH=1`
+(restart `testnet:e2e` from scratch), `CHROME_PATH` (browser for UI tests).
+
+**Everything else.** Linux, macOS or WSL2. Requires Node.js 22.12+, Rust (stable), and for deployment the
 [Stellar CLI](https://developers.stellar.org/docs/tools/cli) v30+ and `rustup target add wasm32v1-none`.
 
 ```bash
