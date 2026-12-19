@@ -110,6 +110,8 @@ function crowdPanel() {
     panel.classList.toggle("safe", !!f.safe);
   };
   const play = () => {
+    // the delayed autoplay must respect a reduced-motion switch made before it fires
+    if (reduce || !panel.isConnected) return;
     clearInterval(timer);
     i = 0; show(0);
     timer = setInterval(() => {

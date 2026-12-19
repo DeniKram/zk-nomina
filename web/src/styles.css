@@ -84,7 +84,7 @@ label.field { display: grid; gap: 6px; font-size: 0.9rem; color: var(--ink-2); }
 /* payslip table */
 table.slip { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
 table.slip th { text-align: left; font-weight: 650; font-size: 0.82rem; color: var(--ink-3); padding: 8px 10px; border-bottom: 1px solid var(--ink); }
-table.slip td { padding: 10px; border-bottom: 1px dotted var(--rule); }
+table.slip td { padding: 10px; border-bottom: 1px dotted var(--rule); overflow-wrap: anywhere; }
 table.slip td.num { text-align: right; }
 table.slip tr.picked td { background: var(--ok-bg); }
 .redact { display: inline-block; background: var(--redact); color: transparent; user-select: none; min-width: 5.5em; height: 1.05em; vertical-align: -2px; }
@@ -177,3 +177,6 @@ div.steps > div::before { position: absolute; left: 0; top: -2px; font-size: 1.6
   .dots, .crowd .dots { gap: 5px; }
   .crowd { padding: 16px; }
 }
+
+/* a focused step heading must not hide under the sticky header */
+[data-focus-step] { scroll-margin-top: 100px; }

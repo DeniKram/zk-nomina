@@ -79,14 +79,14 @@ try {
     await p.close();
   }
 
-  // ---- every page at 390 px: no horizontal overflow, nav reachable
-  for (const hash of ["#/", "#/demo", "#/contracts", "#/freelancer", "#/verifier", "#/prove/3"]) {
-    const { p } = await page(390);
+  // ---- every page at 320 and 390 px: no horizontal overflow, nav reachable
+  for (const vw of [320, 390]) for (const hash of ["#/", "#/demo", "#/contracts", "#/freelancer", "#/verifier", "#/prove/3"]) {
+    const { p } = await page(vw);
     await go(p, hash, 1500);
     const w = await width(p);
-    ok(w <= 390, `${hash} at 390 px: document width ${w}`);
+    ok(w <= vw, `${hash} at ${vw} px: document width ${w}`);
     const nav = await p.$$eval("nav.tabs a", (as) => as.filter((a) => a.offsetParent !== null).length);
-    ok(nav === 5, `${hash} at 390 px: ${nav} of 5 nav links visible`);
+    ok(nav === 5, `${hash} at ${vw} px: ${nav} of 5 nav links visible`);
     await p.close();
   }
 
@@ -107,4 +107,4 @@ try {
   await browser.close();
   server.close();
 }
-console.log(`site OK: ${checks} checks (demo first state, focus, 390 px widths + nav on 6 pages, no RPC after the verifier, no external requests on home/demo)`);
+console.log(`site OK: ${checks} checks (demo first state, focus, 320/390 px widths + nav on 6 pages, no RPC after the verifier, no external requests on home/demo)`);
