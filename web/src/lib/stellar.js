@@ -22,6 +22,10 @@ async function nominaClient(signer) {
         rpcUrl: c.rpcUrl,
         networkPassphrase: c.networkPassphrase,
         ...(signer ? { publicKey: signer.publicKey, signTransaction: signer.signTransaction } : {}),
+      }).catch((e) => {
+        // never cache a failure: one network blip must not break every later call
+        clients.delete(key);
+        throw e;
       }),
     );
   }

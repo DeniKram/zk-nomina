@@ -26,11 +26,13 @@
     "test:privacy": "node scripts/test-privacy.mjs",
     "test:history": "node scripts/test-history.mjs",
     "test:ui": "node scripts/test-ui.mjs",
+    "test:site": "node scripts/test-site.mjs",
     "judge": "node scripts/judge.mjs",
     "testnet:keep-alive": "node scripts/keep-alive.mjs"
   },
   "license": "MIT",
   "dependencies": {
+    "@fontsource-variable/schibsted-grotesk": "^5.3.1",
     "@stellar/freighter-api": "^6.0.1",
     "@stellar/stellar-sdk": "^17.5.0",
     "circom2": "^0.2.23",

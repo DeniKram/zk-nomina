@@ -4,7 +4,7 @@ import { loadConfig, contractUrl } from "./lib/config.js";
 import { restore, onWallet } from "./lib/wallet.js";
 import { homeView } from "./views/home.js";
 import { freelancerView } from "./views/freelancer.js";
-import { verifierView } from "./views/verifier.js";
+import { stopVerifierPolling, verifierView } from "./views/verifier.js";
 import { proveView } from "./views/prove.js";
 import { contractsView } from "./views/contracts.js";
 import { simulatorView } from "./views/simulator.js";
@@ -23,6 +23,7 @@ function route() {
     restored = true;
     restore().then((w) => w && route());
   }
+  stopVerifierPolling(); // no background RPC once the verifier page is left
   const m = hash.match(/^#\/prove\/(\d+)/);
   const rerender = () => route();
   let view;
@@ -37,6 +38,8 @@ function route() {
     const key = a.getAttribute("href");
     a.classList.toggle("active", key === "#/" ? hash === "#/" || hash === "" : hash.startsWith(key) || (key === "#/freelancer" && !!m));
   });
+  // on phones the tabs scroll sideways: keep the current one in view
+  document.querySelector("nav.tabs a.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   window.scrollTo(0, 0);
 }
 
@@ -61,7 +64,7 @@ async function start() {
         h("span", { class: "net" }, "testnet"))),
     content,
     h("footer", {}, h("div", { class: "wrap row" },
-      h("span", {}, "zk-Nómina · Stellar Hacks: Full Orbit · testnet demo, not audited"),
+      h("span", {}, "zk-Nómina, built for Stellar Hacks: Full Orbit. Testnet demo, not audited."),
       h("span", { class: "spacer" }),
       link("https://github.com/DeniKram/zk-nomina", "GitHub"),
       link(contractUrl(cfg.contractId), "Contract"))),

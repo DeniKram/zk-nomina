@@ -68,7 +68,7 @@ export function contractsView() {
   return h("div", {},
     h("h2", {}, "Composable: contracts can read the result"),
     h("p", { class: "muted" }, "A landlord checks a web page. A DeFi protocol checks the chain: a Verified request is plain contract state. The lender opens the request itself (as verifier), the borrower answers it with a proof, and the lender reads the status before granting better terms. The threshold is a total over 3 consecutive periods."),
-    h("pre", { class: "code" }, RUST),
+    h("pre", { class: "code", tabindex: "0", "aria-label": "Rust example" }, RUST),
     h("div", { class: "card" },
       h("div", { class: "eyebrow" }, "What this does and does not prove"),
       h("table", { class: "slip" },

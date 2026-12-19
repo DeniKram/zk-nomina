@@ -2,15 +2,13 @@
 // No wallet, no RPC, no proving — runs in the browser in milliseconds.
 // The logic lives in scripts/lib/privacy (covered by scripts/test-privacy.mjs).
 import { h, pill } from "../ui.js";
-import { generateDemoData, MARIA, MONTHS, UNIT } from "../../../scripts/lib/privacy/demo-data.mjs";
+import { MONTHS, UNIT } from "../../../scripts/lib/privacy/demo-data.mjs";
+import { data, MARIA, ORDER } from "../lib/crowd.js";
 import { MODES, STORY, simulate } from "../../../scripts/lib/privacy/simulator.mjs";
 import { statementSet } from "../../../scripts/lib/privacy/nomina.mjs";
 import { intersect, riskLevel } from "../../../scripts/lib/privacy/sets.mjs";
 
 const K = 5;
-const data = generateDemoData();
-// Maria is not the first dot: place her somewhere unremarkable
-const ORDER = (() => { const w = data.wallets.filter((x) => x !== MARIA); w.splice(41, 0, MARIA); return w; })();
 
 const state = { mode: "colluding", choices: [] };
 
@@ -20,7 +18,12 @@ const bits = (b) => (b === null || b === undefined ? "—" : `${b.toFixed(2)} bi
 
 export function simulatorView() {
   const root = h("div", {});
-  const render = () => root.replaceChildren(...page(render));
+  // after a re-render, focus goes back to the same control (mode buttons) or to
+  // the new step / result heading, never to <body>
+  const render = (focus = null) => {
+    root.replaceChildren(...page(render).filter(Boolean));
+    if (focus) (root.querySelector(focus) ?? root.querySelector("[data-focus-step]"))?.focus();
+  };
   render();
   return root;
 }
@@ -29,10 +32,9 @@ function page(render) {
   const sim = simulate(data, state.mode, state.choices, { k: K });
   const row = sim.rows.at(-1);
   const pending = row.choice === null;
-  const set = (c) => { state.choices = c; render(); };
+  const set = (c) => { state.choices = c; render("[data-focus-step]"); };
 
   return [
-    h("div", { class: "eyebrow" }, "Interactive demo · synthetic data · no wallet, no blockchain"),
     h("p", { class: "notice" }, "Synthetic payroll of 72 wallets, generated in your browser. No real people, no network requests."),
     h("h2", {}, "Zero knowledge is not anonymity"),
     h("p", { class: "muted", style: "max-width:720px" },
@@ -60,7 +62,7 @@ function modeSwitch(render) {
   return h("div", { class: "card", style: "margin-top:18px" },
     h("div", { class: "eyebrow" }, "Who can link Maria's proofs?"),
     h("div", { class: "row" }, Object.entries(MODES).map(([key, v]) =>
-      h("button", { class: `small ${key === state.mode ? "" : "ghost"}`, onclick: () => { state.mode = key; state.choices = []; render(); } },
+      h("button", { class: `small ${key === state.mode ? "" : "ghost"}`, "data-mode": key, "aria-pressed": String(key === state.mode), onclick: () => { state.mode = key; state.choices = []; render(`[data-mode="${key}"]`); } },
         v.short, v.hypothetical ? " ⚗" : ""))),
     h("p", { class: "small", style: "margin:12px 0 0" },
       h("b", {}, m.label), m.hypothetical ? [" ", pill("wait", "hypothetical — not in the current circuit")] : null, h("br"),
@@ -75,7 +77,7 @@ function stepCard(row, set) {
   const risk = a.risk ?? riskLevel(a.combinedBefore);
 
   return h("div", { class: "card" },
-    h("div", { class: "eyebrow" }, `Step ${row.step + 1} of ${STORY.length} · ${row.verifier}`),
+    h("div", { class: "eyebrow", tabindex: "-1", "data-focus-step": "1" }, `Step ${row.step + 1} of ${STORY.length}: the ${row.verifier.toLowerCase()} asks`),
     h("p", { class: "statement" }, `“Prove you earned ≥ ${units(q.threshold)} in ${quarter(q)}.”`),
     h("table", { class: "slip" },
       tr("This proof alone", `${a.individual} wallets`),
@@ -119,7 +121,7 @@ function summaryCard(sim, set) {
         return `She ${text}.`;
       })();
   return h("div", { class: "card" },
-    h("div", { class: "eyebrow" }, "Result"),
+    h("div", { class: "eyebrow", tabindex: "-1", "data-focus-step": "1" }, "Result"),
     h("div", { class: `risk ${r.level}` },
       h("div", { class: "row" }, h("span", { class: "k" }, String(n)),
         h("span", {}, h("b", {}, n === 1 ? "Maria is identified" : `Maria hides among ${n} wallets`), h("br"),
