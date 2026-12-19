@@ -79,12 +79,12 @@ function frames() {
     { set: all, n: 72, text: "72 wallets were paid through the contract this year. One of them is Maria's." },
     ...asked.map((r, i) => ({
       set: r.set, n: r.set.size, reveal: r.set.size === 1,
-      text: i === 0 ? `Maria proves at least 5,100 for ${q(i)}. ${r.set.size} wallets could have sent that proof.`
-        : r.set.size === 1 ? `After ${q(i)}, one wallet is left: Maria's. No proof showed a single amount.`
-          : `The same verifier links ${q(i)} to her earlier answers: ${r.set.size} wallets remain.`,
+      text: i === 0 ? `Maria proves at least 5,100 to her landlord for ${q(i)}. ${r.set.size} wallets could have sent that proof.`
+        : i < 3 ? `The landlord links ${q(i)} to her earlier answers: ${r.set.size} wallets remain.`
+          : `${q(i)} goes to a lender who shares notes with the landlord: one wallet is left, Maria's. No proof showed a single amount.`,
     })),
     { set: safe[3].set, n: safe[3].set.size, reveal: true, safe: true,
-      text: `With the lower thresholds the analyzer suggests, ${safe[3].set.size} wallets still match everything she proved.` },
+      text: `What if Maria had checked first? With the lower thresholds the analyzer suggests for Q3 and Q4, ${safe[3].set.size} wallets would still match, even with the landlord and the lender sharing notes.` },
   ];
 }
 
@@ -93,7 +93,8 @@ function crowdPanel() {
   const dots = ORDER.map((w) => h("i", { class: "on", "data-me": w === MARIA ? "1" : null }));
   const count = h("span", { class: "count" }, "72");
   const caption = h("p", { class: "caption", "aria-live": "polite" }, fs[0].text);
-  const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const mq = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  let reduce = !!mq?.matches;
   let i = 0;
   let timer = null;
 
@@ -120,6 +121,12 @@ function crowdPanel() {
   const next = () => { i = (i + 1) % fs.length; show(i); };
 
   const btn = h("button", { class: "ghost small", onclick: () => (reduce ? next() : play()) }, reduce ? "Next step" : "Replay");
+  // the setting can change while the animation runs: stop and switch to manual steps
+  mq?.addEventListener?.("change", (e) => {
+    reduce = e.matches;
+    if (reduce) clearInterval(timer);
+    btn.textContent = reduce ? "Next step" : "Replay";
+  });
   const panel = h("figure", { class: "crowd" },
     h("div", { class: "crowd-head" },
       count, h("span", { class: "muted small" }, "wallets could be Maria's")),

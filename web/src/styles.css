@@ -9,7 +9,7 @@
   --card: #f6f9f6;
   --ink: #0e2a22;
   --ink-2: #3e5a50;
-  --ink-3: #6a8278;
+  --ink-3: #526b60;
   --rule: #bfd0c4;
   --ok: #2340a0;        /* stamp blue: verified, you */
   --ok-bg: #e3e8f6;
@@ -28,6 +28,7 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--paper); color: var(--ink); font: 400 16px/1.55 var(--font); }
 a { color: var(--ink); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+p a, td a, .small a { overflow-wrap: anywhere; }
 a:focus-visible, button:focus-visible, .btn:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
 code, .mono { font-family: var(--mono); font-size: 0.9em; }
 h1, h2, h3 { font-family: var(--font); font-weight: 760; letter-spacing: -0.02em; line-height: 1.12; margin: 0 0 0.45em; }
@@ -150,7 +151,14 @@ div.steps > div::before { position: absolute; left: 0; top: -2px; font-size: 1.6
 @media (max-width: 860px) {
   .hero { grid-template-columns: 1fr; gap: 28px; }
 }
-@media (max-width: 720px) { nav.tabs { display: none; } }
+/* phones: the tabs stay, as a scrolling row under the brand */
+@media (max-width: 720px) {
+  header.top .wrap { flex-wrap: wrap; height: auto; padding-top: 10px; gap: 4px 16px; }
+  .brand { flex: 1; }
+  nav.tabs { order: 3; flex-basis: 100%; overflow-x: auto; white-space: nowrap; scrollbar-width: none; margin: 0 -8px; padding: 2px 0; }
+  nav.tabs::-webkit-scrollbar { display: none; }
+  nav.tabs a { flex: none; }
+}
 
 /* disclosure simulator + hero: one dot per wallet */
 .dots { display: grid; grid-template-columns: repeat(12, 1fr); gap: 8px; }

@@ -26,6 +26,7 @@
     "test:privacy": "node scripts/test-privacy.mjs",
     "test:history": "node scripts/test-history.mjs",
     "test:ui": "node scripts/test-ui.mjs",
+    "test:site": "node scripts/test-site.mjs",
     "judge": "node scripts/judge.mjs",
     "testnet:keep-alive": "node scripts/keep-alive.mjs"
   },

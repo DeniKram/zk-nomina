@@ -13,6 +13,9 @@ const remember = (id) => localStorage.setItem(listKey(), JSON.stringify([id, ...
 
 let pollTimer = null;
 
+/** Called by the router on every route change. */
+export function stopVerifierPolling() { clearInterval(pollTimer); pollTimer = null; }
+
 export function verifierView(rerender) {
   clearInterval(pollTimer);
   const log = activityLog();
@@ -53,7 +56,11 @@ export function verifierView(rerender) {
   });
 
   renderList(list);
-  pollTimer = setInterval(() => renderList(list), 6000);
+  // poll only while this page is shown: stop as soon as the list is detached
+  pollTimer = setInterval(() => {
+    if (!list.isConnected) { clearInterval(pollTimer); pollTimer = null; return; }
+    renderList(list);
+  }, 6000);
 
   return h("div", {},
     h("h2", {}, "Ask for proof of income"),
