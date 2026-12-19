@@ -31,6 +31,7 @@
   },
   "license": "MIT",
   "dependencies": {
+    "@fontsource-variable/schibsted-grotesk": "^5.3.1",
     "@stellar/freighter-api": "^6.0.1",
     "@stellar/stellar-sdk": "^17.5.0",
     "circom2": "^0.2.23",

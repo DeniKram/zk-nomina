@@ -61,7 +61,7 @@ async function start() {
         h("span", { class: "net" }, "testnet"))),
     content,
     h("footer", {}, h("div", { class: "wrap row" },
-      h("span", {}, "zk-Nómina · Stellar Hacks: Full Orbit · testnet demo, not audited"),
+      h("span", {}, "zk-Nómina, built for Stellar Hacks: Full Orbit. Testnet demo, not audited."),
       h("span", { class: "spacer" }),
       link("https://github.com/DeniKram/zk-nomina", "GitHub"),
       link(contractUrl(cfg.contractId), "Contract"))),

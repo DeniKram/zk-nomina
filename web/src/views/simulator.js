@@ -2,15 +2,13 @@
 // No wallet, no RPC, no proving — runs in the browser in milliseconds.
 // The logic lives in scripts/lib/privacy (covered by scripts/test-privacy.mjs).
 import { h, pill } from "../ui.js";
-import { generateDemoData, MARIA, MONTHS, UNIT } from "../../../scripts/lib/privacy/demo-data.mjs";
+import { MONTHS, UNIT } from "../../../scripts/lib/privacy/demo-data.mjs";
+import { data, MARIA, ORDER } from "../lib/crowd.js";
 import { MODES, STORY, simulate } from "../../../scripts/lib/privacy/simulator.mjs";
 import { statementSet } from "../../../scripts/lib/privacy/nomina.mjs";
 import { intersect, riskLevel } from "../../../scripts/lib/privacy/sets.mjs";
 
 const K = 5;
-const data = generateDemoData();
-// Maria is not the first dot: place her somewhere unremarkable
-const ORDER = (() => { const w = data.wallets.filter((x) => x !== MARIA); w.splice(41, 0, MARIA); return w; })();
 
 const state = { mode: "colluding", choices: [] };
 
@@ -32,7 +30,6 @@ function page(render) {
   const set = (c) => { state.choices = c; render(); };
 
   return [
-    h("div", { class: "eyebrow" }, "Interactive demo · synthetic data · no wallet, no blockchain"),
     h("p", { class: "notice" }, "Synthetic payroll of 72 wallets, generated in your browser. No real people, no network requests."),
     h("h2", {}, "Zero knowledge is not anonymity"),
     h("p", { class: "muted", style: "max-width:720px" },
@@ -75,7 +72,7 @@ function stepCard(row, set) {
   const risk = a.risk ?? riskLevel(a.combinedBefore);
 
   return h("div", { class: "card" },
-    h("div", { class: "eyebrow" }, `Step ${row.step + 1} of ${STORY.length} · ${row.verifier}`),
+    h("div", { class: "eyebrow" }, `Step ${row.step + 1} of ${STORY.length}: the ${row.verifier.toLowerCase()} asks`),
     h("p", { class: "statement" }, `“Prove you earned ≥ ${units(q.threshold)} in ${quarter(q)}.”`),
     h("table", { class: "slip" },
       tr("This proof alone", `${a.individual} wallets`),
