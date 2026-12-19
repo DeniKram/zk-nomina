@@ -73,13 +73,13 @@ knows and recommends 1,900. `npm run judge` recomputes this table from the contr
 `npm run judge` runs everything below and prints PASS / FAIL / SKIP per line (`--offline` skips the testnet part,
 `--quick` skips the slow suites). Requirements: **Node.js 22.12+** (required by `@stellar/stellar-sdk` 17.5; tested
 on Node 22 and 24), Rust for the contract tests, Chrome/Chromium for the UI tests (set `CHROME_PATH` if it isn't
-found). Last full online run by the independent reviewer: 16 PASS, 0 FAIL, 0 SKIP.
+found). Last full online run by the independent reviewer: 17 PASS, 0 FAIL, 0 SKIP.
 
 | Claim | How it is checked |
 |---|---|
 | The circuit, proving key and verification key are exactly the pinned ones | SHA-256 manifest of every artifact and of the circuit sources (`artifacts/manifest.json`) |
 | The circuit rejects cheating: someone else's receipts, wrong secret, two receipts in one period, non-consecutive or reversed periods, a receipt counted twice, out-of-window, below threshold, forged amount, amount ≥ 2^64, a nullifier for another verifier or challenge, a non-binary Merkle path | 2 accept + 13 reject cases with real witnesses (`scripts/test-circuit.mjs`) |
-| A receipt is created only by a real transfer; proofs verify on-chain; replay and cross-request use are rejected | 20 Soroban tests incl. a real Groth16 proof (`contracts/nomina/src/test`) |
+| A receipt is created only by a real transfer; proofs verify on-chain; replay and cross-request use are rejected | 21 Soroban tests incl. a real Groth16 proof (`contracts/nomina/src/test`) |
 | A wallet can rebuild the tree from the contract alone | Offline pipeline test; online: judge rebuilds the live receipt log and compares with `root()` |
 | The deployed contract matches the pinned Wasm hash | judge hashes the on-chain Wasm and compares it with the SHA-256 recorded in `web/public/deployment.json` (it does not rebuild the Rust source) |
 | Proofs from the live site were verified on-chain | judge reads the `Verified` status of requests #2–#5 from the contract (`evidence/live-demo.json`). It does not decode the transactions themselves; the explorer links above show them, and the reviewer checked their XDR and historical roots independently |

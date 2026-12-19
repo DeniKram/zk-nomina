@@ -124,8 +124,9 @@ if (OFFLINE) {
     const res = await server.getLedgerEntries(...keys.map(([, key]) => key));
     const live = new Map(res.entries.map((e) => [e.key.toXdr("base64"), e.liveUntilLedgerSeq]));
     const rows = keys.map(([label, key]) => [label, live.get(key.toXdr("base64"))]).filter(([, l]) => l !== undefined);
+    const missing = keys.filter(([, key]) => !live.has(key.toXdr("base64"))).map(([label]) => label);
+    must(!missing.length, `not found (archived or never created): ${missing.join(", ")} — run npm run testnet:keep-alive`);
     const dead = rows.filter(([, l]) => l < latest).map(([label]) => label);
-    must(rows.some(([label]) => label === "instance"), "contract instance not found");
     must(!dead.length, `archived: ${dead.join(", ")} — run npm run testnet:keep-alive`);
     const min = Math.min(...rows.map(([, l]) => l));
     return `${rows.length} entries, all live until ≥ ledger ${min} (~${new Date(Date.now() + (min - latest) * 5000).toISOString().slice(0, 10)})`;
