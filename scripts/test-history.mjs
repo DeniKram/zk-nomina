@@ -167,7 +167,8 @@ const rec = (i, verifier, extra = {}) => makeRecord({
   const withLeaves = demo.receipts.map((r) => ({ ...r, leaf: leafOf(pz, { key: keys.get(r.recipient), ...r }) }));
   const tree = await MerkleTree.create(12);
   const roots = new Map();
-  withLeaves.forEach((r, i) => { tree.insert(r.leaf); roots.set(i + 1, tree.root()); });
+  const need = new Set(demo.statements.map((x) => x.leafCount));
+  withLeaves.forEach((r, i) => { tree.insert(r.leaf); if (need.has(i + 1)) roots.set(i + 1, tree.root()); });
   const good = demo.statements.map((s, i) => rec(i, LANDLORD, { root: roots.get(s.leafCount) }));
   eq(await verifySnapshots(good, withLeaves), [], "real prefix roots verify");
   const tampered = [good[0], { ...good[1], root: String(roots.get(good[1].leafCount) + 1n) }, { ...good[2], leafCount: 90000 }];
