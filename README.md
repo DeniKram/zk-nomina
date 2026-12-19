@@ -52,6 +52,39 @@ dataset four valid proofs, none revealing an amount, shrink the crowd **30 → 1
    `k = 5` is an illustrative warning threshold for this demo, configurable in the analysis library
    (`scripts/lib/privacy`); it is not a guarantee of anonymity.
 
+## Who it's for
+
+- **Freelancers and remote workers paid on Stellar** who need to show a landlord or a lender that they earn
+  enough, without handing over their wallet and every payment in it.
+- **Payroll and payout platforms on Stellar.** Paying through the `nomina` contract turns each payout into a
+  provable payslip. Users get proof of income; the platform shares no data with anyone.
+- **Lenders, landlords and Soroban protocols.** One cross-contract call reads `Verified` for a request
+  (see *For contracts* on the site). Nothing to collect, store or leak.
+- **Privacy builders.** The disclosure analyzer below works for any proof over a public log, not only income.
+
+## Use the analyzer in your protocol
+
+The analysis is plain ES modules in `scripts/lib/privacy` (covered by `npm run test:privacy`). Give it the public
+receipt log, the prover's wallet, what an observer can already link to them, and the next statement:
+
+```js
+import { assessDisclosure } from "./scripts/lib/privacy/nomina.mjs";
+
+// receipts: the public log [{ index, recipient, amount, period, employerId, paymentId }],
+//           e.g. rebuilt from the contract's receipt pages
+// past:     earlier proofs this observer can link: [{ threshold, periodStart, periodEnd, leafCount }]
+const a = assessDisclosure(receipts, myWallet, past, { threshold, periodStart, periodEnd }, { k: 5 });
+
+a.combinedBefore; // wallets matching everything proved so far      (demo, before Q3: 12)
+a.combinedAfter;  // ...and also this statement                     (demo: 4)
+a.dangerous;      // fewer than k would remain                      (demo: true)
+a.recommended;    // a lower threshold keeping >= k — show it to the prover only (demo: 4,850)
+```
+
+`recommended` can be close to the prover's exact income, so it must never be sent to the verifier.
+For the full pre-proof decision with history snapshots and the warning gate, see `assessBeforeProof` in
+`scripts/lib/privacy/history.mjs`.
+
 ## The finding, on real testnet transactions
 
 The payroll here is synthetic (demo accounts and made-up amounts), but every payment, request and proof is
@@ -215,7 +248,7 @@ SHA-256 of every file and of the circuit sources. `npm test`, `npm run judge` an
 editing the circuit without re-pinning fails loudly. Re-pinning (`npm run artifacts:pin -- --force`)
 changes the deployed VK and is a maintainer decision recorded in `DECISIONS.md`.
 
-## Run it
+## How to run
 
 Linux, macOS or WSL2. Requires Node.js 22.12+, Rust (stable), and for deployment the
 [Stellar CLI](https://developers.stellar.org/docs/tools/cli) v30+ and `rustup target add wasm32v1-none`.
