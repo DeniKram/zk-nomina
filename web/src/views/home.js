@@ -30,7 +30,7 @@ export function homeView() {
           payslip(false),
           h("p", { class: "statement" },
             "“Earned at least 3,000 over 3 consecutive months, from approved payers.” ",
-            h("span", { class: "stamp" }, "Verified on-chain"))),
+            stampOnView(h("span", { class: "stamp" }, "Verified on-chain")))),
       ),
     ),
 
@@ -105,7 +105,10 @@ function crowdPanel() {
       d.className = inSet ? "on" : "off";
       if (d.dataset.me && f.reveal) d.classList.add("me");
     });
-    count.textContent = String(f.n);
+    if (count.textContent !== String(f.n)) {
+      count.textContent = String(f.n);
+      count.classList.remove("pop"); void count.offsetWidth; count.classList.add("pop");
+    }
     caption.textContent = f.text;
     panel.classList.toggle("safe", !!f.safe);
   };
@@ -163,4 +166,17 @@ function payslip(visible) {
       h("td", { class: "num" }, visible ? amt : redact()))),
     h("tr", {}, h("td", {}, h("b", {}, "Wallet")), h("td", { colspan: 2, class: "num" }, visible ? "GDX4…7QPA" : redact())),
   );
+}
+
+/** The stamp "lands" once, the first time it is on screen. */
+function stampOnView(el) {
+  if (!("IntersectionObserver" in window)) return el;
+  el.classList.add("wait");
+  const io = new IntersectionObserver((entries) => {
+    if (!entries.some((e) => e.isIntersecting)) return;
+    io.disconnect();
+    el.classList.replace("wait", "land");
+  }, { threshold: 1 });
+  io.observe(el);
+  return el;
 }

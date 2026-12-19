@@ -92,7 +92,7 @@ async function renderList(box) {
     try {
       const req = await read("get_request", { request_id: BigInt(id) });
       const url = new URL(`#/prove/${id}`, location.href.split("#")[0]).href;
-      const copy = h("button", { class: "ghost small", onclick: () => navigator.clipboard?.writeText(url) }, "Copy link");
+      const copy = h("button", { class: "ghost small", onclick: () => copied(copy, navigator.clipboard?.writeText(url)) }, "Copy link");
       const card = statementCard(id, req);
       card.append(h("div", { class: "row" }, h("span", { class: "small muted mono" }, url), copy,
         req.status?.tag === "Verified"
@@ -104,4 +104,14 @@ async function renderList(box) {
     }
   }));
   box.replaceChildren(...cards);
+}
+
+/** Brief "Copied" confirmation on a copy button, then back to its label. */
+function copied(btn, promise) {
+  const label = btn.textContent;
+  Promise.resolve(promise).then(() => "Copied", () => "Copy failed").then((t) => {
+    btn.textContent = t;
+    btn.classList.add("done");
+    setTimeout(() => { btn.textContent = label; btn.classList.remove("done"); }, 1600);
+  });
 }
