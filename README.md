@@ -7,6 +7,7 @@ Built for **Stellar Hacks: Full Orbit** (DoraHacks, December 2026). Testnet only
 
 | | |
 |---|---|
+| **Demo video** (2 min, real testnet flow) | https://youtu.be/sv0wh6vTnzY |
 | **Instant demo** (30 s, no wallet) | https://denikram.github.io/zk-nomina/#/demo |
 | **Live app on testnet** (Freighter or in-browser demo account) | https://denikram.github.io/zk-nomina/ |
 | **Check every claim yourself** | `npm ci && npm run judge` — [what it checks](#check-every-claim-yourself) |
