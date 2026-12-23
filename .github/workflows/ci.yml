@@ -1,0 +1,35 @@
+# Runs every offline check from `npm run judge` (circuit, wallet pipeline, Soroban
+# contract, privacy analysis, browser UI) plus the site layout tests on every push
+# and pull request. The live testnet checks need no secrets but depend on the public
+# RPC, so they stay in `npm run judge` for reviewers to run themselves.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    env:
+      CHROME_PATH: /usr/bin/google-chrome
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - name: Chrome is available (UI tests must not skip)
+        run: test -x "$CHROME_PATH" && "$CHROME_PATH" --version
+      - name: Offline judge (every claim that needs no network)
+        run: npm run judge -- --offline
+      - name: Site layout at 320 and 390 px
+        run: npm run test:site

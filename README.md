@@ -1,15 +1,25 @@
 # zk-Nómina — Prove your income. Know what you reveal.
 
+[![CI](https://github.com/DeniKram/zk-nomina/actions/workflows/ci.yml/badge.svg)](https://github.com/DeniKram/zk-nomina/actions/workflows/ci.yml)
+
 > A freelancer paid on Stellar proves *"I earned ≥ X over 3 consecutive months"* in zero knowledge —
 > no amounts, no payers, no wallet — and sees, **before** answering, how much the proof narrows them down.
 
+Proofs are verified on-chain by a Soroban contract, using the BN254 and Poseidon host functions that Stellar
+shipped in 2026 with the **X-Ray upgrade (Protocol 25)**. No off-chain verifier, no oracle, no backend.
+
 Built for **Stellar Hacks: Full Orbit** (DoraHacks, December 2026). Testnet only, not audited.
+
+![Four private proofs shrink the crowd of possible wallets from 72 to one](docs/crowd.gif)
+
+*Each proof hides the amounts. Linked together, four of them leave one wallet. zk-Nómina shows this before you prove.*
 
 | | |
 |---|---|
 | **Demo video** (2 min, real testnet flow) | https://youtu.be/sv0wh6vTnzY |
 | **Instant demo** (30 s, no wallet) | https://denikram.github.io/zk-nomina/#/demo |
 | **Live app on testnet** (Freighter or in-browser demo account) | https://denikram.github.io/zk-nomina/ |
+| **Groth16 proof verified on-chain** (testnet transaction) | [`57d025af64…`](https://stellar.expert/explorer/testnet/tx/57d025af6404c89e64b3bdac698034de6d0efd9cdbd8ea766913af789afdf49e) |
 | **Check every claim yourself** | `npm ci && npm run judge` — [what it checks](#check-every-claim-yourself) |
 
 **Try it in 30 seconds**
@@ -61,6 +71,26 @@ dataset four valid proofs, none revealing an amount, shrink the crowd **30 → 1
 - **Lenders, landlords and Soroban protocols.** One cross-contract call reads `Verified` for a request
   (see *For contracts* on the site). Nothing to collect, store or leak.
 - **Privacy builders.** The disclosure analyzer below works for any proof over a public log, not only income.
+
+## Integration path
+
+zk-Nómina is not integrated with any platform yet. This is how a payout platform that already pays people on
+Stellar (payroll, freelance marketplaces, or a disbursement tool such as the Stellar Disbursement Platform)
+would add proof of income. Recipients receive the same tokens as before.
+
+1. **Become an approved payer.** The contract admin calls `add_employer(platform)` once.
+2. **Recipients opt in.** A recipient calls `register(recipient, key)` once from their wallet. The key is
+   `K = Poseidon(secret)`; the secret never leaves the recipient's device.
+3. **Pay through the contract.** The platform replaces a plain token transfer with
+   `pay(platform, recipient, amount)`. Same token, same amount, one call. The payslip leaf is appended in
+   the same transaction (~20.9 M CPU on testnet).
+4. **Verifiers ask, recipients prove.** A lender, landlord or protocol calls `create_request` and later reads
+   `get_request(id)` until it is `Verified`. Recipients prove in the browser at
+   [denikram.github.io/zk-nomina](https://denikram.github.io/zk-nomina/), or in the platform's own app with
+   the same client library the site uses (`scripts/lib`: tree, witness, disclosure analyzer).
+
+The platform shares no data with anyone: verifiers learn only that the statement holds, and the disclosure
+analyzer warns recipients before a proof would narrow them down.
 
 ## Use the analyzer in your protocol
 
