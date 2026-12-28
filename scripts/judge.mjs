@@ -40,12 +40,29 @@ function run(claim, cmd, argv, { summary = /OK|passed|ok\./, skipIf = null } = {
   else { record(claim, "FAIL", `exit ${r.status} (${secs} s)`); console.log(C.d(out.split("\n").slice(-15).join("\n"))); }
 }
 
+// The public testnet RPC sometimes sheds load ("preflight queue full", 429/503,
+// dropped connections). Such errors say nothing about the claim, so a step that
+// hits one is retried with a pause; any other error fails at once.
+const TRANSIENT = /queue full|too many requests|\b429\b|\b50[234]\b|timed? ?out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|socket hang up|fetch failed|network error/i;
+const RETRIES = 4;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 async function step(claim, fn) {
-  try {
-    const detail = await fn();
-    record(claim, "PASS", detail);
-  } catch (e) {
-    record(claim, e.skip ? "SKIP" : "FAIL", e.message);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const detail = await fn();
+      record(claim, "PASS", attempt > 1 ? `${detail} (after ${attempt - 1} RPC retr${attempt > 2 ? "ies" : "y"})` : detail);
+      return;
+    } catch (e) {
+      const msg = String(e?.message ?? e);
+      if (!e?.skip && attempt <= RETRIES && TRANSIENT.test(msg)) {
+        console.log(C.d(`  …testnet RPC busy (${msg.slice(0, 60)}), retrying in ${5 * attempt} s`));
+        await sleep(5000 * attempt);
+        continue;
+      }
+      record(claim, e?.skip ? "SKIP" : "FAIL", msg);
+      return;
+    }
   }
 }
 const skip = (m) => Object.assign(new Error(m), { skip: true });
@@ -93,10 +110,14 @@ if (OFFLINE) {
   const { contract, rpc } = await import("@stellar/stellar-sdk");
   const server = new rpc.Server(deployment.rpcUrl);
   let client = null;
-  try {
-    client = await contract.Client.from({ contractId: deployment.contractId, rpcUrl: deployment.rpcUrl, networkPassphrase: deployment.networkPassphrase });
-  } catch (e) {
-    record("Live checks", "SKIP", `testnet RPC unreachable from here (${e.message.slice(0, 80)}); run again online or use the explorer links in README`);
+  for (let attempt = 1; !client; attempt++) {
+    try {
+      client = await contract.Client.from({ contractId: deployment.contractId, rpcUrl: deployment.rpcUrl, networkPassphrase: deployment.networkPassphrase });
+    } catch (e) {
+      if (attempt <= RETRIES && TRANSIENT.test(String(e?.message ?? e))) { await sleep(5000 * attempt); continue; }
+      record("Live checks", "SKIP", `testnet RPC unreachable from here (${String(e?.message ?? e).slice(0, 80)}); run again online or use the explorer links in README`);
+      break;
+    }
   }
   if (client) {
   const read = async (method, a = {}) => {
